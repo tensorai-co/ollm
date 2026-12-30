@@ -2,9 +2,8 @@
 
 1. `POST /v1/responses`, and `/metrics` for Prometheus
 2. Tools, and answers that follow a JSON schema. `llm` has to support them first
-3. Faster answers for a single user without cuBLASLt, with better kernels in `nn`
-4. A container image and `ollm rm`
-5. AMD GPUs, when `nn` supports them. Then prebuilt versions for macOS and Windows
+3. A container image and `ollm rm`
+4. AMD GPUs, when `nn` supports them. Then prebuilt versions for macOS and Windows
 
 ## Before a release
 

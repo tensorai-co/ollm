@@ -1714,7 +1714,7 @@ dependencies = [
 [[package]]
 name = "nn-build"
 version = "0.1.0"
-source = "git+https://github.com/tensorai-co/nn#ee02931efc2783131a0103294dedff36f601bcd3"
+source = "git+https://github.com/tensorai-co/nn#bb9ff6e11b7197ca334f58d6f99a91ef662e6f92"
 dependencies = [
  "lzma-rust2",
  "sha2",
@@ -1725,7 +1725,7 @@ dependencies = [
 [[package]]
 name = "nn-core"
 version = "0.1.0"
-source = "git+https://github.com/tensorai-co/nn#ee02931efc2783131a0103294dedff36f601bcd3"
+source = "git+https://github.com/tensorai-co/nn#bb9ff6e11b7197ca334f58d6f99a91ef662e6f92"
 dependencies = [
  "bytemuck",
  "half",
@@ -1734,7 +1734,7 @@ dependencies = [
 [[package]]
 name = "nn-cpu"
 version = "0.1.0"
-source = "git+https://github.com/tensorai-co/nn#ee02931efc2783131a0103294dedff36f601bcd3"
+source = "git+https://github.com/tensorai-co/nn#bb9ff6e11b7197ca334f58d6f99a91ef662e6f92"
 dependencies = [
  "bytemuck",
  "half",
@@ -1746,7 +1746,7 @@ dependencies = [
 [[package]]
 name = "nn-cuda"
 version = "0.1.0"
-source = "git+https://github.com/tensorai-co/nn#ee02931efc2783131a0103294dedff36f601bcd3"
+source = "git+https://github.com/tensorai-co/nn#bb9ff6e11b7197ca334f58d6f99a91ef662e6f92"
 dependencies = [
  "libloading",
  "log",
@@ -1758,7 +1758,7 @@ dependencies = [
 [[package]]
 name = "nn-kernels"
 version = "0.1.0"
-source = "git+https://github.com/tensorai-co/nn#ee02931efc2783131a0103294dedff36f601bcd3"
+source = "git+https://github.com/tensorai-co/nn#bb9ff6e11b7197ca334f58d6f99a91ef662e6f92"
 
 [[package]]
 name = "ntapi"
@@ -1861,7 +1861,7 @@ dependencies = [
 
 [[package]]
 name = "ollm"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "axum",
  "clap",
@@ -2781,7 +2781,7 @@ dependencies = [
 [[package]]
 name = "tensorai-llm"
 version = "0.1.0"
-source = "git+https://github.com/tensorai-co/llm#79255aec87f7762da6d78e98b602cea7008a1a1c"
+source = "git+https://github.com/tensorai-co/llm#8f90d5238249aa3036e56edb73cc1e2ca79b6a3c"
 dependencies = [
  "jiff",
  "minijinja",
@@ -2797,7 +2797,7 @@ dependencies = [
 [[package]]
 name = "tensorai-nn"
 version = "0.1.0"
-source = "git+https://github.com/tensorai-co/nn#ee02931efc2783131a0103294dedff36f601bcd3"
+source = "git+https://github.com/tensorai-co/nn#bb9ff6e11b7197ca334f58d6f99a91ef662e6f92"
 dependencies = [
  "half",
  "nn-core",

@@ -180,8 +180,9 @@ Compare results only if the model and both lengths are the same.
 Models are kept in the cache that all Hugging Face tools share. `HF_HOME` changes its folder,
 `HF_TOKEN` is for models that need a login, and `HF_HUB_OFFLINE=1` turns downloads off.
 
-**Faster for a single user:** oLLM uses cuBLASLt 13 if it is installed. It comes with the CUDA
-toolkit, and is not included because it is about 800 MB.
+**Faster with prompts:** oLLM uses cuBLASLt 13 if it is installed. The first token can come
+sooner then, and writing is about as fast without it. It comes with the CUDA toolkit, and is not
+included because it is about 800 MB.
 
 ## Libraries
 
