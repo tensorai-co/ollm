@@ -275,7 +275,7 @@ impl Load {
         let parts = self.rounds.iter().map(Round::only_writing);
         let (tokens, seconds) = parts.fold((0, 0.0), |a, b| (a.0 + b.0, a.1 + b.1));
         // Fewer are too few to measure.
-        (tokens >= self.requests().count() && seconds > 0.0).then(|| tokens as f64 / seconds)
+        (tokens >= self.requests().count() && seconds > 0.0).then_some(tokens as f64 / seconds)
     }
 
     /// Seconds from the start to the first token (TTFT)

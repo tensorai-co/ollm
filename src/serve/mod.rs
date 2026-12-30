@@ -97,8 +97,9 @@ pub fn serve(args: ServeArgs) -> Result {
                 let engine = model.engine();
                 let (tokens, requests) = (engine.cache_tokens(), engine.requests_at_once());
                 eprintln!("Room for {tokens} tokens and {requests} requests at once");
-                eprintln!("Ready at http://{address}/v1");
+                // From here on, it takes requests. Whoever reads the next line can send one.
                 let _ = shared.model.set(model);
+                eprintln!("Ready at http://{address}/v1");
             }));
         });
         let (stop, stopped) = oneshot::channel::<()>();
