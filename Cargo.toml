@@ -1,0 +1,38 @@
+[package]
+name = "ollm"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT"
+description = "oLLM - Open Inference Large Language Models"
+repository = "https://github.com/tensorai-co/ollm"
+keywords = ["llm", "inference", "server", "gpu", "cuda"]
+categories = ["command-line-utilities", "web-programming::http-server"]
+publish = false
+
+[features]
+# NVIDIA GPUs
+cuda = ["llm/cuda"]
+# Download NVIDIA's compiler when no CUDA toolkit is installed
+fetch = ["llm/fetch"]
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
+clap = { version = "4", features = ["derive", "env"] }
+ctrlc = "3"
+futures-util = { version = "0.3", default-features = false }
+llm = { package = "tensorai-llm", git = "https://github.com/tensorai-co/llm", features = ["hf"] }
+rustyline = { version = "19", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "time"] }
+
+[dev-dependencies]
+tempfile = "3"
+ureq = { version = "3", default-features = false, features = ["json"] }
+
+[profile.release]
+strip = true
+
+[lints.rust]
+unsafe_code = "forbid"

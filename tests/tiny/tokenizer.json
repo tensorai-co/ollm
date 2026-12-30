@@ -1,0 +1,85 @@
+{
+ "added_tokens": [
+  {
+   "id": 38,
+   "content": "<|end|>",
+   "special": true,
+   "normalized": false,
+   "single_word": false,
+   "lstrip": false,
+   "rstrip": false
+  },
+  {
+   "id": 39,
+   "content": "<|user|>",
+   "special": true,
+   "normalized": false,
+   "single_word": false,
+   "lstrip": false,
+   "rstrip": false
+  },
+  {
+   "id": 40,
+   "content": "<|model|>",
+   "special": true,
+   "normalized": false,
+   "single_word": false,
+   "lstrip": false,
+   "rstrip": false
+  }
+ ],
+ "pre_tokenizer": {
+  "type": "ByteLevel",
+  "add_prefix_space": false,
+  "use_regex": false
+ },
+ "decoder": {
+  "type": "ByteLevel"
+ },
+ "model": {
+  "type": "BPE",
+  "vocab": {
+   "a": 0,
+   "b": 1,
+   "c": 2,
+   "d": 3,
+   "e": 4,
+   "f": 5,
+   "g": 6,
+   "h": 7,
+   "i": 8,
+   "j": 9,
+   "k": 10,
+   "l": 11,
+   "m": 12,
+   "n": 13,
+   "o": 14,
+   "p": 15,
+   "q": 16,
+   "r": 17,
+   "s": 18,
+   "t": 19,
+   "u": 20,
+   "v": 21,
+   "w": 22,
+   "x": 23,
+   "y": 24,
+   "z": 25,
+   "Ġ": 26,
+   ".": 27,
+   ",": 28,
+   "!": 29,
+   "?": 30,
+   ":": 31,
+   "<": 32,
+   ">": 33,
+   "|": 34,
+   "/": 35,
+   "_": 36,
+   "Ċ": 37
+  },
+  "merges": [],
+  "unk_token": ".",
+  "byte_fallback": false
+ }
+}

@@ -1,0 +1,13 @@
+#!/bin/sh
+# Unpacks an archive and lets its program answer, on the CPU and with a tiny model:
+#
+#   scripts/try.sh dist/ollm-x86_64-linux.tar.gz
+set -eu
+
+folder=$(mktemp -d)
+trap 'rm -rf "$folder"' EXIT
+tar -xzf "$1" -C "$folder"
+"$folder/ollm" --version
+"$folder/ollm" info
+"$folder/ollm" list | head -n 5
+"$folder/ollm" run ./tests/tiny hello --device cpu --max-tokens 5

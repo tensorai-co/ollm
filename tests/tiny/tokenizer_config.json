@@ -1,0 +1,4 @@
+{
+ "chat_template": "{% for message in messages %}{{ '<|user|>' + message.content + '<|end|>' }}{% endfor %}{{ '<|model|>' }}",
+ "eos_token": "<|end|>"
+}
