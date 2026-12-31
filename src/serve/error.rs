@@ -5,7 +5,7 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use llm::Error;
+use llm::{Capability, Error, Feature, Modality};
 use serde_json::{Value, json};
 
 #[derive(Debug)]
@@ -41,6 +41,39 @@ impl ApiError {
             param: Some(param),
             ..Self::invalid("")
         }
+    }
+
+    /// The model that runs cannot do it, but others may.
+    fn not_this_model(model: &str, feature: Feature) -> Self {
+        let mut message = format!("{model} cannot {feature}");
+        let (param, word) = match feature {
+            Feature::Capability(Capability::Tools) => ("tools", Some("tools")),
+            Feature::Capability(Capability::Reasoning) => ("reasoning_effort", Some("reasoning")),
+            Feature::Capability(_) => ("response_format", None),
+            Feature::Input(Modality::Image) => ("messages", Some("image")),
+            Feature::NoReasoning => ("reasoning_effort", None),
+            _ => ("messages", None),
+        };
+        if let Some(word) = word {
+            message += &format!(". Models that can: `ollm list --capability {word}`");
+        }
+        Self {
+            code: Some("unsupported_parameter"),
+            param: Some(param.into()),
+            ..Self::invalid(message)
+        }
+    }
+
+    /// Says more about the reason.
+    pub fn because(mut self, message: impl Into<String>) -> Self {
+        self.message = message.into();
+        self
+    }
+
+    /// Names the setting that is wrong.
+    pub fn at(mut self, param: impl Into<String>) -> Self {
+        self.param = Some(param.into());
+        self
     }
 
     pub fn not_found(message: impl Into<String>) -> Self {
@@ -92,6 +125,7 @@ impl From<Error> for ApiError {
         match error {
             // The chat template refuses some orders of messages.
             Error::Input(_) | Error::Template(_) => Self::invalid(message),
+            Error::Unsupported { model, feature } => Self::not_this_model(&model, feature),
             _ => {
                 eprintln!("error: {message}");
                 let status = StatusCode::INTERNAL_SERVER_ERROR;

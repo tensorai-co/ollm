@@ -1,7 +1,9 @@
 //! `ollm serve`
 
 mod chat;
+mod common;
 mod error;
+mod responses;
 
 use std::{
     net::SocketAddr,
@@ -10,7 +12,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
     thread,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::Duration,
 };
 
 use axum::{
@@ -21,7 +23,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use llm::Model;
+use llm::{Model, catalog::Entry};
 use serde_json::json;
 use tokio::{net::TcpListener, sync::oneshot};
 
@@ -30,8 +32,8 @@ use crate::{Result, cli::ServeArgs, open};
 
 /// How long running requests can go on after a signal to stop
 const DRAIN: Duration = Duration::from_secs(30);
-/// Long chats are large.
-const LARGEST_BODY: usize = 32 << 20;
+/// Room for a picture of 50 MB, which is a third larger as text, and for a long chat
+const LARGEST_BODY: usize = 72 << 20;
 
 /// What all requests share.
 struct Server {
@@ -39,6 +41,8 @@ struct Server {
     name: String,
     /// Other names that requests can use
     names: Vec<String>,
+    /// What runs here
+    entry: Entry,
     created: u64,
     key: Option<String>,
     /// Empty while the model loads
@@ -70,11 +74,11 @@ pub fn serve(args: ServeArgs) -> Result {
     let base = full.split('@').next().unwrap_or(&full);
     let short = [&full, base].map(|name| name.rsplit('/').next().unwrap_or(name).to_owned());
     let names = [&[full.clone(), base.to_owned()], &short[..]].concat();
-    let created = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
     let server = Arc::new(Server {
         name: args.served_model_name.unwrap_or(full),
         names,
-        created,
+        entry,
+        created: common::now(),
         key: args.api_key.filter(|key| !key.is_empty()),
         model: OnceLock::new(),
         is_stopping: AtomicBool::new(false),
@@ -169,6 +173,7 @@ fn routes(server: Arc<Server>) -> Router {
     let with_key = middleware::from_fn_with_state(server.clone(), check_key);
     Router::new()
         .route("/v1/chat/completions", post(chat::complete))
+        .route("/v1/responses", post(responses::create))
         .route("/v1/models", get(models))
         .route("/v1/models/{*name}", get(model))
         .route_layer(with_key)
@@ -209,12 +214,17 @@ async fn health(State(server): State<Arc<Server>>) -> Response {
     (code, Json(json!({ "status": status }))).into_response()
 }
 
+/// `architecture` has the same form as in the lists of OpenRouter and Hugging Face.
 fn description(server: &Server) -> serde_json::Value {
-    let publisher = server.names[0]
-        .split_once('/')
-        .map_or("local", |(name, _)| name);
+    let model = server.entry.model;
     json!({
-        "id": server.name, "object": "model", "created": server.created, "owned_by": publisher,
+        "id": server.name, "object": "model", "created": server.created,
+        "owned_by": model.publisher,
+        "architecture": {
+            "input_modalities": model.input_modalities,
+            "output_modalities": model.output_modalities,
+        },
+        "capabilities": model.capabilities,
     })
 }
 

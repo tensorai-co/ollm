@@ -1,13 +1,14 @@
 //! `ollm info`
 
 use llm::{
+    Capability, Modality,
     catalog::{Entry, Listed, folder, models},
     nn::Device,
 };
 
 use crate::{
     Result, describe,
-    open::{gigabytes, has_cublaslt},
+    open::{find, gigabytes, has_cublaslt},
     print,
 };
 
@@ -56,4 +57,54 @@ pub fn info() -> Result {
         folder()?.display()
     ));
     print(&(lines.join("\n") + "\n"))
+}
+
+/// What one model can do
+pub fn model(name: &str) -> Result {
+    let entry = find(name)?;
+    let model = entry.model;
+    let reads = model.input_modalities.iter().map(|input| match input {
+        Modality::Text => "text",
+        Modality::Image => "pictures",
+        Modality::Video => "videos",
+        Modality::Audio => "sound",
+        other => other.as_str(),
+    });
+    let can = model
+        .capabilities
+        .iter()
+        .map(|capability| match capability {
+            Capability::Tools => "use tools",
+            Capability::Reasoning => "reason",
+            Capability::StructuredOutputs => "follow a JSON schema",
+            other => other.as_str(),
+        });
+    let can = if model.is_base {
+        vec!["continue a text"]
+    } else {
+        [vec!["chat"], can.collect()].concat()
+    };
+    let mut text = format!("{}\n", model.name);
+    text += &format!("publisher  {}, {}\n", model.publisher, model.added);
+    text += &format!("reads      {}\n", words(&reads.collect::<Vec<_>>()));
+    text += &format!("can        {}\n", words(&can));
+    for (index, entry) in model.entries().enumerate() {
+        let title = if index == 0 { "versions" } else { "" };
+        let here = if entry.is_here() {
+            ", on this computer"
+        } else {
+            ""
+        };
+        let size = gigabytes(entry.version.download);
+        text += &format!("{title:<10} {} {size}{here}\n", entry.version.name);
+    }
+    print(&text)
+}
+
+/// `a, b and c`
+fn words(words: &[&str]) -> String {
+    match words {
+        [first @ .., last] if !first.is_empty() => format!("{} and {last}", first.join(", ")),
+        _ => words.concat(),
+    }
 }

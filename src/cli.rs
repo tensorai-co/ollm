@@ -1,6 +1,6 @@
 //! The commands and their flags.
 
-use std::net::IpAddr;
+use std::{net::IpAddr, path::PathBuf};
 
 use clap::{Args, Parser, Subcommand};
 
@@ -49,6 +49,9 @@ enum Command {
     List {
         /// Only models with this in their name, or from this publisher
         filter: Option<String>,
+        /// Only models that can do this: tools, reasoning, structured_outputs, or read image
+        #[arg(long, value_name = "NAME", value_parser = CAPABILITIES)]
+        capability: Option<String>,
         /// Only models that are on this computer
         #[arg(long)]
         downloaded: bool,
@@ -56,9 +59,15 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Show the GPUs, the memory and the folder of the models
-    Info,
+    /// Show what a model can do. Without one, show the GPUs and the folder of the models
+    Info {
+        /// The model
+        model: Option<String>,
+    },
 }
+
+/// What `ollm list --capability` knows
+const CAPABILITIES: [&str; 4] = ["tools", "reasoning", "structured_outputs", "image"];
 
 /// Where a model runs
 #[derive(Args, Clone)]
@@ -95,6 +104,12 @@ pub struct RunArgs {
     /// Makes the answers repeatable
     #[arg(long, value_name = "NUMBER")]
     pub seed: Option<u64>,
+    /// A picture for the first message, as a JPEG, PNG, WebP or GIF file. Can be repeated
+    #[arg(long, value_name = "FILE")]
+    pub image: Vec<PathBuf>,
+    /// Answer with JSON that fits to the JSON schema in this file
+    #[arg(long, value_name = "FILE")]
+    pub schema: Option<PathBuf>,
     #[command(flatten)]
     pub place: Place,
 }
@@ -158,10 +173,17 @@ impl Cli {
             Command::Add { model, no_progress } => open::add(model.as_deref(), !no_progress),
             Command::List {
                 filter,
+                capability,
                 downloaded,
                 json,
-            } => list::list(filter.as_deref(), downloaded, json),
-            Command::Info => info::info(),
+            } => {
+                let filter = filter.as_deref();
+                list::list(filter, capability.as_deref(), downloaded, json)
+            }
+            Command::Info { model } => match model {
+                Some(model) => info::model(&model),
+                None => info::info(),
+            },
         }
     }
 }

@@ -10,15 +10,17 @@ your own GPU, and serves it through an API that works with the OpenAI libraries.
 program written in Rust, so there is no Python to set up.
 
 > [!NOTE]
-> oLLM is new. Tool calls, answers that follow a schema, and images are not supported yet. The
-> [roadmap](docs/TODO.md) shows what comes next.
+> oLLM is new, and changes often. The [roadmap](docs/TODO.md) shows what comes next.
 
 ## Highlights
 
 - **124 models, each in up to three sizes.** Pick one by its name, such as `qwen3.5:4b`. The results of
   each model were compared with Transformers.
 - **Two commands.** `ollm add` downloads a model, and `ollm run` starts a chat.
-- **An API you know.** `ollm serve` works with the OpenAI libraries, with streaming and reasoning.
+- **An API you know.** `ollm serve` works with the OpenAI libraries and with Codex, with streaming
+  and reasoning.
+- **Tools, pictures and schemas.** Models can call your functions, look at pictures, and answer
+  with JSON that always follows your schema. No flags are needed.
 - **Many users at once.** Up to 256 requests share the GPU, and new ones join right away.
 - **A benchmark for any supported GPU.** `ollm bench` shows the speed, the waiting time and the
   cost of a million tokens.
@@ -94,6 +96,24 @@ The list is fixed, and only names from it work. All of them are instruct models 
 open models, which were trained to follow instructions and to chat. New ones are added in
 [`llm`](https://github.com/tensorai-co/llm), after a comparison with Transformers.
 
+### What a model can do
+
+```sh
+ollm list --capability tools   # Can call functions
+ollm list --capability image   # Can read pictures
+ollm info qwen3.5:4b           # All about one model
+```
+
+| Name | | Models |
+|---|---|---|
+| `tools` | Asks your app to call a function, and reads the result | 86 |
+| `reasoning` | Thinks before it answers | 52 |
+| `structured_outputs` | Answers with JSON that follows a schema | All |
+| `image` | Reads pictures | 15 |
+
+If a request needs something that the model cannot do, you get an error that says so, and how to
+find a model that can.
+
 ## Chat
 
 ```sh
@@ -101,6 +121,8 @@ ollm run qwen3.5:4b                               # Chat
 ollm run gemma4:e4b "Why is the sky blue?"        # Ask once
 cat main.rs | ollm run gpt-oss:20b "Explain this" # Ask about a file
 ollm run smollm3:3b "Write a poem" > poem.txt     # Save the answer
+ollm run ministral3:3b "What is this?" --image cat.jpg
+ollm run qwen3.5:4b "Three cities in Italy" --schema cities.json
 ```
 
 In a chat, `Ctrl-C` stops an answer, `/clear` starts again, and `/bye` ends it.
@@ -125,14 +147,99 @@ print(reply.choices[0].message.content)
 | Address | |
 |---|---|
 | `POST /v1/chat/completions` | Chat, whole or as a stream |
-| `GET /v1/models` | The model that runs |
+| `POST /v1/responses` | The same in OpenAI's newer form, which Codex needs |
+| `GET /v1/models` | The model that runs, and what it can do |
 | `GET /health` | `200` when it is ready, or else `503` |
 
-- **Reasoning** comes in `reasoning_content`, apart from the answer.
+- **Reasoning** comes apart from the answer, in `reasoning_content` or as an item of its own.
+- **Nothing is stored.** Each request has the whole chat, so `previous_response_id` is an error.
 - **Settings that oLLM does not support** give an error. They are never ignored.
 - **Other computers** can connect if you add `--host 0.0.0.0`. Use `--api-key` as well, and a proxy
   with HTTPS if it is on the internet.
 - **Each server runs one model.** For more, start another one with a different `--port`.
+
+### Tools
+
+Describe a function, and the model says when to call it. Your app runs it:
+
+```python
+tools = [{
+    "type": "function",
+    "function": {
+        "name": "get_weather",
+        "description": "The weather in a city",
+        "parameters": {
+            "type": "object",
+            "properties": {"city": {"type": "string"}},
+            "required": ["city"],
+        },
+    },
+}]
+reply = client.chat.completions.create(
+    model="gpt-oss:20b",
+    messages=[{"role": "user", "content": "What is the weather in Paris?"}],
+    tools=tools,
+)
+print(reply.choices[0].message.tool_calls)
+```
+
+`tool_choice` can demand a call, and with `"strict": True` the arguments always follow the schema.
+
+### Answers that follow a schema
+
+```python
+from pydantic import BaseModel
+
+class Invoice(BaseModel):
+    number: int
+    amount: float
+
+reply = client.chat.completions.parse(
+    model="gpt-oss:20b",
+    messages=[{"role": "user", "content": "Read this invoice. Invoice 4711: 83 euros"}],
+    response_format=Invoice,
+)
+print(reply.choices[0].message.parsed)
+```
+
+The model can only write what fits, so the JSON is always valid, unless `max_tokens` cuts it off.
+Small models sometimes think for a long time first. If a model allows it, `reasoning_effort="none"`
+turns this off.
+A schema with something that oLLM does not know is an error.
+
+### Pictures
+
+```python
+import base64
+
+picture = base64.b64encode(open("cat.jpg", "rb").read()).decode()
+reply = client.chat.completions.create(
+    model="qwen3.5:4b",
+    messages=[{"role": "user", "content": [
+        {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{picture}"}},
+        {"type": "text", "text": "What is this?"},
+    ]}],
+)
+```
+
+JPEG, PNG, WebP and GIF files work, with up to 50 MB. The picture has to be in the request. oLLM
+does not fetch other addresses, because a stranger could use that to reach your network.
+
+### Codex
+
+Start a model that can use tools, and put this into `~/.codex/config.toml`:
+
+```toml
+model = "qwen3.5:4b"
+model_provider = "ollm"
+web_search = "disabled"
+
+[model_providers.ollm]
+name = "oLLM"
+base_url = "http://localhost:8000/v1"
+```
+
+Larger models are much better at this. oLLM cannot search the web, so Codex should not offer it.
 
 ## Benchmark
 
@@ -204,7 +311,7 @@ oLLM is the command line and the server. The rest are libraries that you can use
 | [`gguf`](https://github.com/tensorai-co/gguf) | The same for GGUF files |
 | [`hf`](https://github.com/tensorai-co/hf) | Downloads the files |
 
-To test a change, run `cargo test`. It uses a tiny model and needs no GPU.
+To test a change, run `cargo test`. It uses tiny models and needs no GPU.
 
 ## License
 

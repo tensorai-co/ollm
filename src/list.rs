@@ -14,11 +14,17 @@ use crate::{
     print,
 };
 
-pub fn list(filter: Option<&str>, downloaded: bool, json: bool) -> Result {
+pub fn list(
+    filter: Option<&str>,
+    capability: Option<&str>,
+    downloaded: bool,
+    json: bool,
+) -> Result {
     let filter = filter.unwrap_or_default().to_lowercase();
     let mut found = Vec::new();
     // Base models don't chat, so only those who know one get it.
-    for model in models().iter().filter(|model| !model.is_base || downloaded) {
+    let models = models().iter().filter(|model| !model.is_base || downloaded);
+    for model in models.filter(|model| capability.is_none_or(|word| can(model, word))) {
         let name = format!("{} {}", model.publisher, model.name).to_lowercase();
         let entries = model.entries().map(|entry| (entry, entry.is_here()));
         let entries: Vec<_> = entries
@@ -46,6 +52,16 @@ pub fn list(filter: Option<&str>, downloaded: bool, json: bool) -> Result {
     Ok(())
 }
 
+/// Whether a model has a capability, or reads this kind of input.
+fn can(model: &Listed, word: &str) -> bool {
+    let mut words = model
+        .capabilities
+        .iter()
+        .map(|capability| capability.as_str());
+    let mut inputs = model.input_modalities.iter().map(|input| input.as_str());
+    words.any(|known| known == word) || inputs.any(|known| known == word)
+}
+
 fn fields(entry: &Entry, is_here: bool) -> Value {
     json!({
         "name": entry.to_string(),
@@ -54,6 +70,9 @@ fn fields(entry: &Entry, is_here: bool) -> Value {
         "download": entry.version.download,
         "memory": entry.version.memory,
         "added": entry.model.added,
+        "input_modalities": entry.model.input_modalities,
+        "output_modalities": entry.model.output_modalities,
+        "capabilities": entry.model.capabilities,
         "downloaded": is_here,
     })
 }

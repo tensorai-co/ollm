@@ -1,15 +1,19 @@
 //! `ollm run`
 
 use std::{
+    error::Error,
+    fs,
     io::{IsTerminal, Read, Write, stderr, stdin, stdout},
+    path::Path,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
 };
 
-use llm::{Event, Finish, Message, Model};
+use llm::{Event, Finish, Image, Message, Modality, Model};
 use rustyline::{DefaultEditor, error::ReadlineError};
+use serde_json::Value;
 
 use crate::{Result, cli::RunArgs, open};
 
@@ -21,8 +25,16 @@ const CONTINUED: usize = 256;
 
 pub fn run(args: RunArgs) -> Result {
     let prompt = prompt(&args)?;
+    let schema = args.schema.as_deref().map(schema).transpose()?;
+    let images: llm::Result<_> = args.image.iter().map(Image::open).collect();
+    let images: Vec<_> = images?;
     let device = open::device(args.place.device.as_deref())?;
     let entry = open::choose(args.model.as_deref(), &device)?;
+    if !images.is_empty() && !entry.model.input_modalities.contains(&Modality::Image) {
+        let name = &entry.model.name;
+        let hint = "Models that can: ollm list --capability image";
+        return Err(format!("{name} cannot read pictures. {hint}").into());
+    }
     let model = open::open(&entry, &device, &args.place)?;
     if !model.can_chat() {
         eprintln!("This is a base model. It does not chat, and only continues what you write.");
@@ -43,6 +55,8 @@ pub fn run(args: RunArgs) -> Result {
         model,
         messages: args.system.iter().map(Message::system).collect(),
         args,
+        schema,
+        images,
         stop,
         is_writing,
     };
@@ -72,10 +86,19 @@ fn prompt(args: &RunArgs) -> Result<Option<String>> {
     Ok((!prompt.is_empty()).then_some(prompt))
 }
 
+fn schema(path: &Path) -> Result<Value> {
+    let problem = |error: &dyn Error| format!("{}: {error}", path.display());
+    let text = fs::read_to_string(path).map_err(|error| problem(&error))?;
+    Ok(serde_json::from_str(&text).map_err(|error| problem(&error))?)
+}
+
 struct Chat {
     model: Model,
     messages: Vec<Message>,
     args: RunArgs,
+    schema: Option<Value>,
+    /// For the next message
+    images: Vec<Image>,
     stop: Arc<AtomicBool>,
     is_writing: Arc<AtomicBool>,
 }
@@ -106,13 +129,17 @@ impl Chat {
             if let Err(error) = self.ask(line) {
                 eprintln!("error: {}", crate::describe(&*error));
                 self.messages.truncate(count);
+            } else {
+                self.images.clear();
             }
         }
     }
 
     /// Asks, prints the answer and remembers both.
     fn ask(&mut self, prompt: String) -> Result {
-        self.messages.push(Message::user(prompt));
+        let message = Message::user(prompt);
+        let images = self.images.iter().cloned();
+        self.messages.push(images.fold(message, Message::image));
         self.stop.store(false, Ordering::Relaxed);
         self.is_writing.store(true, Ordering::Relaxed);
         let result = self.answer();
@@ -125,7 +152,7 @@ impl Chat {
         let args = &self.args;
         let mut request = match self.messages.last() {
             Some(last) if !self.model.can_chat() => {
-                let request = self.model.complete(&last.text);
+                let request = self.model.complete(last.text());
                 request.max_tokens(CONTINUED)
             }
             _ => self.model.chat(&self.messages),
@@ -146,8 +173,13 @@ impl Chat {
             request = request.seed(seed);
         }
 
+        if let Some(schema) = &self.schema {
+            request = request.json_schema(schema.clone());
+        }
+
         let show_reasoning = stdout().is_terminal() && stderr().is_terminal();
-        let mut answer = Message::assistant("");
+        let mut answer = String::new();
+        let mut reasoning = None::<String>;
         let mut is_reasoning = false;
         for event in request.stream()? {
             match event? {
@@ -157,7 +189,7 @@ impl Chat {
                         eprint!("{color}{text}");
                     }
                     is_reasoning = true;
-                    answer.reasoning.get_or_insert_default().push_str(&text);
+                    reasoning.get_or_insert_default().push_str(&text);
                 }
                 Event::Text(text) => {
                     if is_reasoning && show_reasoning {
@@ -165,7 +197,7 @@ impl Chat {
                     }
                     is_reasoning = false;
                     print!("{text}");
-                    answer.text += &text;
+                    answer += &text;
                 }
                 Event::Done(summary) => {
                     if is_reasoning && show_reasoning {
@@ -184,6 +216,8 @@ impl Chat {
                 break;
             }
         }
+        let mut answer = Message::assistant(answer);
+        answer.reasoning = reasoning;
         Ok(answer)
     }
 }

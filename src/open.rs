@@ -14,7 +14,7 @@ use llm::{
 
 use crate::{Result, cli::Place, describe};
 
-fn find(text: &str) -> Result<Entry> {
+pub fn find(text: &str) -> Result<Entry> {
     catalog::find(text).map_err(|error| format!("{error}. `ollm list` shows all models").into())
 }
 
