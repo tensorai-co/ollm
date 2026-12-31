@@ -14,7 +14,7 @@ program written in Rust, so there is no Python to set up.
 
 ## Highlights
 
-- **124 models, each in up to three sizes.** Pick one by its name, such as `qwen3.5:4b`. The results of
+- **155 models, each in up to three sizes.** Pick one by its name, such as `qwen3.5:4b`. The results of
   each model were compared with Transformers.
 - **Two commands.** `ollm add` downloads a model, and `ollm run` starts a chat.
 - **An API you know.** `ollm serve` works with the OpenAI libraries and with Codex, with streaming
@@ -87,7 +87,8 @@ A name is `model:size@version`. The version says how small the numbers are:
 
 Without a version, you get the original, or the one with 8 bits if the original has more than 24 GB.
 Smaller versions come from the publisher too, or from [unsloth](https://huggingface.co/unsloth) if
-the publisher has none.
+the publisher has none. If a publisher's page needs a login, all versions come from an open copy, so
+every model works without an account.
 
 Every version stands for the same exact files on every computer. `ollm list --json` shows
 where they come from.
@@ -106,8 +107,8 @@ ollm info qwen3.5:4b           # All about one model
 
 | Name | | Models |
 |---|---|---|
-| `tools` | Asks your app to call a function, and reads the result | 86 |
-| `reasoning` | Thinks before it answers | 52 |
+| `tools` | Asks your app to call a function, and reads the result | 103 |
+| `reasoning` | Thinks before it answers | 68 |
 | `structured_outputs` | Answers with JSON that follows a schema | All |
 | `image` | Reads pictures | 15 |
 
@@ -292,7 +293,7 @@ Compare results only if the model and both lengths are the same.
 `ollm <command> --help` shows all flags, and `ollm info` shows your GPUs and where the models are.
 
 Models come from Hugging Face, and are kept in the cache that its tools share. `HF_HOME` changes the
-folder, and `HF_TOKEN` is for models that need a login.
+folder.
 
 **Faster with prompts:** oLLM uses cuBLASLt 13 if it is installed. The first token can come
 sooner then, and writing is about as fast without it. It comes with the CUDA toolkit, and is not

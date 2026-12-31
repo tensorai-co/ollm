@@ -1940,7 +1940,7 @@ dependencies = [
 
 [[package]]
 name = "ollm"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -2896,7 +2896,7 @@ dependencies = [
 [[package]]
 name = "tensorai-hf"
 version = "0.1.0"
-source = "git+https://github.com/tensorai-co/hf#e15aeed3c5fa8066f8e8fcc6df404826aef1f88b"
+source = "git+https://github.com/tensorai-co/hf#6e4a643f71523e6eca4bd300e3f8a486f7d4e059"
 dependencies = [
  "hf-hub",
  "serde_json",
@@ -2905,7 +2905,7 @@ dependencies = [
 [[package]]
 name = "tensorai-llm"
 version = "0.1.0"
-source = "git+https://github.com/tensorai-co/llm#536608c2fd592ab7b6419ec7710f79a9b3f89f7b"
+source = "git+https://github.com/tensorai-co/llm#5e84b5ecffdfc9fe45d63b2e34ac85374de577d5"
 dependencies = [
  "half",
  "image",
@@ -2946,7 +2946,7 @@ dependencies = [
 [[package]]
 name = "tensorai-tokenizer"
 version = "0.1.0"
-source = "git+https://github.com/tensorai-co/tokenizer#efdc528f9783b8a5330ab45d9539a84aa38c8acb"
+source = "git+https://github.com/tensorai-co/tokenizer#236cb8ed8d2d86aac4ac5bf76ea1855e51cce43b"
 dependencies = [
  "aho-corasick",
  "base64 0.22.1",
