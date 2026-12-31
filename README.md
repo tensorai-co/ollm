@@ -15,7 +15,7 @@ program written in Rust, so there is no Python to set up.
 
 ## Highlights
 
-- **105 models, each in up to three sizes.** Pick one by its name, such as `qwen3.5:4b`. The results of
+- **115 models, each in up to three sizes.** Pick one by its name, such as `qwen3.5:4b`. The results of
   each model were compared with Transformers.
 - **Two commands.** `ollm add` downloads a model, and `ollm run` starts a chat.
 - **An API you know.** `ollm serve` works with the OpenAI libraries, with streaming and reasoning.

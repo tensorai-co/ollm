@@ -1861,7 +1861,7 @@ dependencies = [
 
 [[package]]
 name = "ollm"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "axum",
  "clap",
@@ -2800,7 +2800,7 @@ dependencies = [
 [[package]]
 name = "tensorai-llm"
 version = "0.1.0"
-source = "git+https://github.com/tensorai-co/llm#58f518d7d4a7eb7b779f44fd92a2b2a7115755d0"
+source = "git+https://github.com/tensorai-co/llm#575af171a0bd840991d81870bc9a2da256548134"
 dependencies = [
  "half",
  "jiff",
