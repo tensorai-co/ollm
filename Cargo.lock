@@ -1861,7 +1861,7 @@ dependencies = [
 
 [[package]]
 name = "ollm"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "axum",
  "clap",
@@ -2800,7 +2800,7 @@ dependencies = [
 [[package]]
 name = "tensorai-llm"
 version = "0.1.0"
-source = "git+https://github.com/tensorai-co/llm#9359807fddf0a60346328a4d4b6ddf013fff7838"
+source = "git+https://github.com/tensorai-co/llm#58f518d7d4a7eb7b779f44fd92a2b2a7115755d0"
 dependencies = [
  "half",
  "jiff",
@@ -2839,7 +2839,7 @@ dependencies = [
 [[package]]
 name = "tensorai-tokenizer"
 version = "0.1.0"
-source = "git+https://github.com/tensorai-co/tokenizer#df714c859935c0d2f826bffe256ee21f13622e06"
+source = "git+https://github.com/tensorai-co/tokenizer#8fe1445b4e0d92bfe869b98bef4ecebf3e31213e"
 dependencies = [
  "aho-corasick",
  "base64 0.22.1",
