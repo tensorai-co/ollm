@@ -53,7 +53,7 @@ pub fn list(
 }
 
 /// Whether a model has a capability, or reads this kind of input.
-fn can(model: &Listed, word: &str) -> bool {
+pub fn can(model: &Listed, word: &str) -> bool {
     let mut words = model
         .capabilities
         .iter()

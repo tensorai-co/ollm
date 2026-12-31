@@ -9,7 +9,7 @@ use std::{
 };
 
 use axum::{
-    Json,
+    Extension, Json,
     extract::{State, rejection::JsonRejection},
     response::{
         IntoResponse, Response,
@@ -18,18 +18,20 @@ use axum::{
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
 use llm::{
-    Content, Event, Finish, Message, ReplyStream, Role, Summary, TextRequest, Tool, ToolCall,
-    ToolChoice,
+    Content, Event, Finish, Message, Role, Summary, TextRequest, Tool, ToolCall, ToolChoice,
 };
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Map, Value, json};
 
 use super::{
     Server,
+    access::Caller,
     chat::start,
-    common::{Pictures, Sampling, add_text, check, effort, join_instructions, new_id, now, role},
+    common::{Pictures, Sampling, add_text, check, effort, join_instructions, new_id, role},
     error::ApiError,
+    slot::{Answer, Running},
 };
+use crate::{keys::Scope, now};
 
 /// Marks reasoning in `encrypted_content`. It is not secret, but some apps only send this
 /// field back.
@@ -339,10 +341,7 @@ fn function(function: Function, group: Option<(&str, Option<&str>)>) -> Tool {
 
 impl Body {
     /// Checks everything and makes the request.
-    fn request(self, server: &Server) -> Result<(TextRequest, Grouped), ApiError> {
-        if !server.is_named(&self.model) {
-            return Err(ApiError::unknown_model(&self.model, &server.name));
-        }
+    fn request(self, running: &Running) -> Result<(TextRequest, Grouped), ApiError> {
         if self
             .rest
             .get("previous_response_id")
@@ -365,7 +364,6 @@ impl Body {
             return Err(ApiError::unsupported("include"));
         }
 
-        let model = server.model()?;
         let mut chat = Chat::default();
         match self.input {
             Input::Text(text) => chat.messages.push(Message::user(text)),
@@ -382,7 +380,7 @@ impl Body {
         let messages = first.map(Message::system).into_iter().chain(chat.messages);
         let messages = join_instructions(messages.collect());
 
-        let mut request = self.sampling.apply(model.chat(messages));
+        let mut request = self.sampling.apply(running.model.chat(messages));
         if let Some(count) = self.max_output_tokens {
             if count == 0 {
                 return Err(
@@ -460,7 +458,7 @@ struct Writer {
 
 impl Writer {
     /// Repeats the settings, as OpenAI does.
-    fn new(server: &Server, body: &Body, sent: &Map<String, Value>) -> Self {
+    fn new(running: &Running, body: &Body, sent: &Map<String, Value>) -> Self {
         let or = |name: &str, other: Value| match sent.get(name) {
             Some(value) if !value.is_null() => value.clone(),
             _ => other,
@@ -472,7 +470,7 @@ impl Writer {
             "incomplete_details": null, "instructions": body.instructions,
             "max_output_tokens": body.max_output_tokens,
             "metadata": body.metadata.clone().unwrap_or_else(|| json!({})),
-            "model": server.name, "output": [],
+            "model": running.name, "output": [],
             "parallel_tool_calls": body.parallel_tool_calls.unwrap_or(true),
             "previous_response_id": null,
             "reasoning": or("reasoning", json!({"effort": null, "summary": null})),
@@ -668,8 +666,10 @@ impl Writer {
 
 pub async fn create(
     State(server): State<Arc<Server>>,
+    Extension(caller): Extension<Caller>,
     body: Result<Json<Map<String, Value>>, JsonRejection>,
 ) -> Result<Response, ApiError> {
+    caller.need(Scope::ModelsUse)?;
     let Json(sent) = body.map_err(|error| ApiError::invalid(error.body_text()))?;
     let settings = [
         "reasoning",
@@ -686,8 +686,9 @@ pub async fn create(
     let body: Body = serde_json::from_value(Value::Object(sent))
         .map_err(|error| ApiError::invalid(error.to_string()))?;
     let is_stream = body.stream.unwrap_or(false);
-    let mut writer = Writer::new(&server, &body, &kept);
-    let (mut events, grouped) = start(move || body.request(&server)).await?;
+    let lease = server.slot.take(&body.model).await?;
+    let mut writer = Writer::new(&lease, &body, &kept);
+    let (mut events, grouped) = start(lease, move |running| body.request(running)).await?;
     writer.grouped = grouped;
     if is_stream {
         return Ok(stream(writer, events));
@@ -706,7 +707,7 @@ pub async fn create(
 
 /// Sends each event as soon as it is there. If the client leaves, the stream is dropped, and
 /// this cancels the request.
-fn stream(mut writer: Writer, events: ReplyStream) -> Response {
+fn stream(mut writer: Writer, events: Answer) -> Response {
     writer.send_response("response.created");
     writer.send_response("response.in_progress");
     let parts = futures_util::stream::unfold(

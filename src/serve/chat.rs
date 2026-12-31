@@ -3,24 +3,25 @@
 use std::{convert::Infallible, sync::Arc};
 
 use axum::{
-    Json,
+    Extension, Json,
     extract::{State, rejection::JsonRejection},
     response::{
         IntoResponse, Response,
         sse::{Event as Sse, KeepAlive},
     },
 };
-use llm::{
-    Event, Finish, Message, ReplyStream, Role, Summary, TextRequest, Tool, ToolCall, ToolChoice,
-};
+use llm::{Event, Finish, Message, Role, Summary, TextRequest, Tool, ToolCall, ToolChoice};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use super::{
     Server,
-    common::{Pictures, Sampling, add_text, check, effort, join_instructions, new_id, now, role},
+    access::Caller,
+    common::{Pictures, Sampling, add_text, check, effort, join_instructions, new_id, role},
     error::ApiError,
+    slot::{Answer, Lease, Running},
 };
+use crate::{keys::Scope, now};
 
 /// What `ollm` understands. Everything else ends up in `rest`.
 #[derive(Deserialize)]
@@ -225,10 +226,7 @@ impl IncomingTool {
 
 impl Body {
     /// Checks everything and makes the request.
-    fn request(self, server: &Server) -> Result<TextRequest, ApiError> {
-        if !server.is_named(&self.model) {
-            return Err(ApiError::unknown_model(&self.model, &server.name));
-        }
+    fn request(self, running: &Running) -> Result<TextRequest, ApiError> {
         check(&self.rest, "")?;
         if let Some(options) = &self.stream_options
             && let Some(name) = options.rest.keys().next()
@@ -238,13 +236,14 @@ impl Body {
         if self.messages.is_empty() {
             return Err(ApiError::invalid("`messages` is empty"));
         }
-        let model = server.model()?;
         let mut pictures = Pictures::default();
         let messages = self.messages.into_iter().enumerate();
         let messages = messages.map(|(i, message)| message.message(i, &mut pictures));
         let messages: Vec<_> = messages.collect::<Result<_, _>>()?;
 
-        let mut request = self.sampling.apply(model.chat(join_instructions(messages)));
+        let mut request = self
+            .sampling
+            .apply(running.model.chat(join_instructions(messages)));
         if let Some(count) = self.max_completion_tokens.or(self.max_tokens) {
             if count == 0 {
                 return Err(ApiError::invalid("the most tokens cannot be 0"));
@@ -298,11 +297,11 @@ struct Head {
 }
 
 impl Head {
-    fn new(server: &Server) -> Self {
+    fn new(running: &Running) -> Self {
         Self {
             id: new_id("chatcmpl-"),
             created: now(),
-            model: server.name.clone(),
+            model: running.name.clone(),
         }
     }
 
@@ -341,8 +340,10 @@ fn usage(summary: &Summary) -> Value {
 
 pub async fn complete(
     State(server): State<Arc<Server>>,
+    Extension(caller): Extension<Caller>,
     body: Result<Json<Body>, JsonRejection>,
 ) -> Result<Response, ApiError> {
+    caller.need(Scope::ModelsUse)?;
     let Json(body) = body.map_err(|error| ApiError::invalid(error.body_text()))?;
     let is_stream = body.stream.unwrap_or(false);
     let options = body.stream_options.as_ref();
@@ -350,8 +351,9 @@ pub async fn complete(
     if options.is_some() && !is_stream {
         return Err(ApiError::invalid("`stream_options` needs `stream`"));
     }
-    let head = Head::new(&server);
-    let (events, ()) = start(move || Ok((body.request(&server)?, ()))).await?;
+    let lease = server.slot.take(&body.model).await?;
+    let head = Head::new(&lease);
+    let (events, ()) = start(lease, move |running| Ok((body.request(running)?, ()))).await?;
     if is_stream {
         return Ok(stream(head, events, with_usage));
     }
@@ -360,17 +362,18 @@ pub async fn complete(
 
 /// Pictures, and long texts, take a while to become tokens. Others should not wait for that.
 pub async fn start<T: Send + 'static>(
-    request: impl FnOnce() -> Result<(TextRequest, T), ApiError> + Send + 'static,
-) -> Result<(ReplyStream, T), ApiError> {
-    let start = || {
-        let (request, other) = request()?;
-        Ok((request.stream()?, other))
+    lease: Lease,
+    request: impl FnOnce(&Running) -> Result<(TextRequest, T), ApiError> + Send + 'static,
+) -> Result<(Answer, T), ApiError> {
+    let start = move || {
+        let (request, other) = request(&lease)?;
+        Ok((Answer::new(request.stream()?, lease), other))
     };
     let events = tokio::task::spawn_blocking(start).await;
-    events.map_err(|_| ApiError::unavailable("the request failed"))?
+    events.map_err(|_| ApiError::broken())?
 }
 
-async fn whole(head: Head, mut events: ReplyStream) -> Result<Json<Value>, ApiError> {
+async fn whole(head: Head, mut events: Answer) -> Result<Json<Value>, ApiError> {
     let (mut text, mut reasoning) = (String::new(), None::<String>);
     let mut calls = Vec::new();
     while let Some(event) = events.recv().await {
@@ -408,7 +411,7 @@ async fn whole(head: Head, mut events: ReplyStream) -> Result<Json<Value>, ApiEr
 
 /// Sends each piece as soon as it is there. If the client leaves, the stream is dropped,
 /// and this cancels the request.
-fn stream(head: Head, events: ReplyStream, with_usage: bool) -> Response {
+fn stream(head: Head, events: Answer, with_usage: bool) -> Response {
     enum Next {
         Start,
         /// How many calls there were

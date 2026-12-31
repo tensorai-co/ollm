@@ -21,6 +21,8 @@ program written in Rust, so there is no Python to set up.
   and reasoning.
 - **Tools, pictures and schemas.** Models can call your functions, look at pictures, and answer
   with JSON that always follows your schema. No flags are needed.
+- **Manage it from anywhere.** Download, load and delete models through the API, over HTTPS, with
+  keys that may only do what you allow.
 - **Many users at once.** Up to 256 requests share the GPU, and new ones join right away.
 - **A benchmark for any supported GPU.** `ollm bench` shows the speed, the waiting time and the
   cost of a million tokens.
@@ -72,6 +74,7 @@ ollm add qwen3.5:4b           # Download one
 ollm add qwen3.6:27b@q4_k_m   # A larger one in 4 bits
 ollm add                      # Pick from new models that fit your GPU
 ollm list --downloaded        # What is on this computer
+ollm rm qwen3.5:4b            # Delete one
 ```
 
 Only `ollm add` downloads. The other commands work without the internet. It shows a progress bar,
@@ -131,7 +134,8 @@ In a chat, `Ctrl-C` stops an answer, `/clear` starts again, and `/bye` ends it.
 ## Serve
 
 ```sh
-ollm serve gpt-oss:20b
+ollm serve gpt-oss:20b   # Requests can use this model
+ollm serve               # Requests can use every model you have downloaded
 ```
 
 ```python
@@ -149,15 +153,89 @@ print(reply.choices[0].message.content)
 |---|---|
 | `POST /v1/chat/completions` | Chat, whole or as a stream |
 | `POST /v1/responses` | The same in OpenAI's newer form, which Codex needs |
-| `GET /v1/models` | The model that runs, and what it can do |
+| `GET /v1/models` | The models that requests can use, and what they can do |
 | `GET /health` | `200` when it is ready, or else `503` |
 
 - **Reasoning** comes apart from the answer, in `reasoning_content` or as an item of its own.
 - **Nothing is stored.** Each request has the whole chat, so `previous_response_id` is an error.
 - **Settings that oLLM does not support** give an error. They are never ignored.
-- **Other computers** can connect if you add `--host 0.0.0.0`. Use `--api-key` as well, and a proxy
-  with HTTPS if it is on the internet.
-- **Each server runs one model.** For more, start another one with a different `--port`.
+- **One model is on the GPU at a time.** Without a name, `ollm serve` loads the one that a request
+  names, after the running answers are done. Requests for other models wait in order.
+- **Other computers** can connect if you add `--host 0.0.0.0`. Then use [API keys](#api-keys) and
+  [HTTPS](#https), too.
+
+### Manage it from anywhere
+
+These paths are oLLM's own. They look like OpenAI's, and any HTTP client can call them:
+
+| Address | Like | Scope |
+|---|---|---|
+| `POST /v1/models` | `ollm add` | `models:write` |
+| `DELETE /v1/models/{model}` | `ollm rm`. It also stops a download | `models:write` |
+| `POST /v1/models/{model}/load` | Puts a model on the GPU, instead of the one that is there | `models:write` |
+| `POST /v1/models/{model}/unload` | Frees the GPU | `models:write` |
+| `GET /v1/models?include_available=true` | `ollm list` | `models:read` |
+| `GET /v1/models/{model}` | `ollm info MODEL` | `models:read` |
+| `GET /v1/server` | `ollm info` | `server:read` |
+| `GET /version` | `ollm --version` | Any key |
+
+```sh
+curl http://localhost:8000/v1/models -H "Content-Type: application/json" \
+  -d '{"model": "qwen3.5:4b@q4_k_m"}'
+
+curl http://localhost:8000/v1/models/qwen3.5:4b@q4_k_m
+```
+
+```json
+{
+  "id": "qwen3.5:4b@q4_k_m", "object": "model", "owned_by": "Alibaba",
+  "status": "downloading", "progress": 42, "error": null,
+  "bytes": 3416507232, "downloaded_bytes": 1434933037, "memory_bytes": 4512882387
+}
+```
+
+The status is `available`, `queued`, `downloading`, `failed`, `downloaded`, `loading` or `loaded`.
+Downloads and loading go on if you disconnect. A model on the GPU has to be unloaded before you can
+delete it.
+
+### API keys
+
+A key has scopes, which say what it may do:
+
+| Scope | Allows |
+|---|---|
+| `models:use` | Chat and responses, and seeing the models that requests can use |
+| `models:read` | All models of the list, with their status and progress |
+| `models:write` | Download, delete, load and unload. Includes `models:read` |
+| `server:read` | The version, the GPU and the disk |
+| `all` | Everything |
+
+```sh
+ollm key add my-app                                     # Can only use models
+ollm key add deploy --scopes models:write --expires 90d
+ollm key list
+ollm key rm my-app                                      # Works at once, without a restart
+```
+
+`ollm key add` shows the key once, and only its hash is saved. The key in `OLLM_API_KEY` has all
+scopes, so keep it for yourself and give each app its own.
+
+| Server | Use models | Manage |
+|---|---|---|
+| No key, only for this computer | Open, but not for websites | Open, but not for websites |
+| No key, with `--host 0.0.0.0` | Open | Off |
+| With a key | `models:use` | The scopes above |
+
+### HTTPS
+
+```sh
+ollm serve --host 0.0.0.0 --tls-cert cert.pem --tls-key key.pem
+```
+
+New certificates are used within a minute, without a restart. To try it at home,
+[`mkcert`](https://github.com/FiloSottile/mkcert) makes a certificate that your own computers
+trust. On the internet, a proxy such as [Caddy](https://caddyserver.com) also gets the certificates
+for you.
 
 ### Tools
 
@@ -287,13 +365,16 @@ Compare results only if the model and both lengths are the same.
 | `--memory` | `OLLM_MEMORY` | `0.9`, the share of the GPU's memory to use |
 | `--host` | `OLLM_HOST` | `127.0.0.1` |
 | `--port` | `OLLM_PORT` | `8000` |
-| `--api-key` | `OLLM_API_KEY` | None |
+| `--api-key` | `OLLM_API_KEY` | None. It may do everything |
+| `--api-key-file` | `OLLM_API_KEY_FILE` | `~/.ollm/keys.json`, the keys of `ollm key` |
+| `--tls-cert`, `--tls-key` | `OLLM_TLS_CERT`, `OLLM_TLS_KEY` | None, so it speaks HTTP |
 | `--served-model-name` | `OLLM_SERVED_MODEL_NAME` | The name with its version |
+| | `OLLM_MODELS` | `~/.ollm/models`, the folder of the models |
 
 `ollm <command> --help` shows all flags, and `ollm info` shows your GPUs and where the models are.
 
-Models come from Hugging Face, and are kept in the cache that its tools share. `HF_HOME` changes the
-folder.
+Models come from Hugging Face. If its tools have already downloaded one into their own folder, oLLM
+uses it from there, and never deletes it.
 
 **Faster with prompts:** oLLM uses cuBLASLt 13 if it is installed. The first token can come
 sooner then, and writing is about as fast without it. It comes with the CUDA toolkit, and is not

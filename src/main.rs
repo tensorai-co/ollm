@@ -2,7 +2,9 @@
 
 mod bench;
 mod cli;
+mod home;
 mod info;
+mod keys;
 mod list;
 mod open;
 mod run;
@@ -11,6 +13,7 @@ mod serve;
 use std::{
     error::Error,
     io::{ErrorKind, Write, stdout},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 use clap::Parser;
@@ -18,7 +21,8 @@ use clap::Parser;
 type Result<T = (), E = Box<dyn Error + Send + Sync>> = std::result::Result<T, E>;
 
 fn main() {
-    let result = cli::Cli::parse().run();
+    let cli = cli::Cli::parse();
+    let result = home::use_models().and_then(|()| cli.run());
     if let Err(error) = &result {
         eprintln!("error: {}", describe(&**error));
     }
@@ -38,6 +42,12 @@ fn print(text: &str) -> Result {
         Err(error) if error.kind() == ErrorKind::BrokenPipe => Ok(()),
         result => Ok(result?),
     }
+}
+
+/// Seconds since 1970
+fn now() -> u64 {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    now.unwrap_or_default().as_secs()
 }
 
 /// An error with its reasons, in one line.

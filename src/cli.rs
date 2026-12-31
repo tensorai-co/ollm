@@ -4,7 +4,11 @@ use std::{net::IpAddr, path::PathBuf};
 
 use clap::{Args, Parser, Subcommand};
 
-use crate::{Result, bench, info, list, open, run, serve};
+use crate::{
+    Result, bench, home, info,
+    keys::{Scope, command},
+    list, open, run, serve,
+};
 
 /// oLLM - Open Inference Large Language Models
 #[derive(Parser)]
@@ -22,6 +26,7 @@ Examples:
   ollm run qwen3.5:4b                        Chat
   ollm run qwen3.5:4b \"Why is the sky blue?\"
   ollm serve gpt-oss:20b                     An API for the OpenAI libraries
+  ollm serve                                 The same for all models you have
   ollm bench gemma4:e4b                      How fast is this GPU?
 
 A model is always a name from `ollm list`: model:size, or model:size@version.";
@@ -37,6 +42,12 @@ enum Command {
         /// Do not show the progress bar
         #[arg(long)]
         no_progress: bool,
+    },
+    /// Delete a model from this computer
+    #[command(alias = "remove")]
+    Rm {
+        /// The model
+        model: String,
     },
     /// Chat with a model, or answer one prompt
     Run(RunArgs),
@@ -59,11 +70,62 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Make and delete API keys for `ollm serve`
+    Key {
+        #[command(subcommand)]
+        command: KeyCommand,
+        #[command(flatten)]
+        file: KeyFile,
+    },
     /// Show what a model can do. Without one, show the GPUs and the folder of the models
     Info {
         /// The model
         model: Option<String>,
     },
+}
+
+#[derive(Subcommand)]
+enum KeyCommand {
+    /// Make a key. It is shown only once
+    Add {
+        /// What the key is for, such as the name of an app
+        name: String,
+        /// What it may do: models:use, models:read, models:write, server:read or all
+        #[arg(
+            long,
+            value_name = "SCOPES",
+            value_delimiter = ',',
+            default_value = "models:use"
+        )]
+        #[arg(value_parser = command::scope)]
+        scopes: Vec<Scope>,
+        /// How long it works, such as 12h, 90d or 1y [default: until it is deleted]
+        #[arg(long, value_name = "TIME", value_parser = command::time)]
+        expires: Option<u64>,
+    },
+    /// Show all keys, but not the secret part
+    #[command(visible_alias = "ls")]
+    List,
+    /// Delete a key. A running server refuses it at once
+    #[command(alias = "remove")]
+    Rm {
+        /// The name of the key
+        name: String,
+    },
+}
+
+/// Where the keys are
+#[derive(Args, Clone)]
+pub struct KeyFile {
+    /// The file with the keys of `ollm key` [default: ~/.ollm/keys.json]
+    #[arg(long, env = "OLLM_API_KEY_FILE", value_name = "FILE", global = true)]
+    pub api_key_file: Option<PathBuf>,
+}
+
+impl KeyFile {
+    pub fn path(self) -> Result<PathBuf> {
+        self.api_key_file.map_or_else(home::keys, Ok)
+    }
 }
 
 /// What `ollm list --capability` knows
@@ -116,7 +178,7 @@ pub struct RunArgs {
 
 #[derive(Args)]
 pub struct ServeArgs {
-    /// The model. Without it, you can pick one
+    /// The only model that requests can use. Without it, they can use all that are downloaded
     pub model: Option<String>,
     /// The address to listen on. `0.0.0.0` lets other computers connect
     #[arg(long, env = "OLLM_HOST", default_value = "127.0.0.1")]
@@ -124,9 +186,17 @@ pub struct ServeArgs {
     /// The port to listen on
     #[arg(long, env = "OLLM_PORT", default_value_t = 8000)]
     pub port: u16,
-    /// Only accept requests with this key
+    /// A key that may do everything. `ollm key add` makes others that may do less
     #[arg(long, env = "OLLM_API_KEY", value_name = "KEY", hide_env_values = true)]
     pub api_key: Option<String>,
+    #[command(flatten)]
+    pub key_file: KeyFile,
+    /// The certificate for HTTPS, as a PEM file
+    #[arg(long, env = "OLLM_TLS_CERT", value_name = "FILE", requires = "tls_key")]
+    pub tls_cert: Option<PathBuf>,
+    /// The key of the certificate, as a PEM file
+    #[arg(long, env = "OLLM_TLS_KEY", value_name = "FILE", requires = "tls_cert")]
+    pub tls_key: Option<PathBuf>,
     /// Another name for the model in the API
     #[arg(long, env = "OLLM_SERVED_MODEL_NAME", value_name = "NAME")]
     pub served_model_name: Option<String>,
@@ -171,6 +241,19 @@ impl Cli {
             Command::Serve(args) => serve::serve(args),
             Command::Bench(args) => bench::bench(args),
             Command::Add { model, no_progress } => open::add(model.as_deref(), !no_progress),
+            Command::Rm { model } => open::remove(&model),
+            Command::Key { command, file } => {
+                let file = file.path()?;
+                match command {
+                    KeyCommand::Add {
+                        name,
+                        scopes,
+                        expires,
+                    } => command::add(&file, &name, &scopes, expires),
+                    KeyCommand::List => command::list(&file),
+                    KeyCommand::Rm { name } => command::remove(&file, &name),
+                }
+            }
             Command::List {
                 filter,
                 capability,

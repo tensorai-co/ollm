@@ -156,16 +156,58 @@ pub fn device(name: Option<&str>) -> Result<Device> {
     Ok(Device::cuda(index)?)
 }
 
+/// Fails if a model is larger than the memory of the GPU.
+pub fn check_size(entry: &Entry, device: &Device) -> Result<(), String> {
+    match total_memory(device) {
+        Some(memory) if entry.version.memory > memory => {
+            let message = too_large(entry, device, memory);
+            Err(format!("{message}. `ollm list` shows what fits"))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// How many bytes are free where the models are.
+pub fn free_disk() -> Result<u64> {
+    let folder = catalog::folder()?;
+    // The first download creates the folder.
+    let here = folder.ancestors().find(|folder| folder.exists());
+    Ok(fs4::available_space(here.unwrap_or(&folder))?)
+}
+
+/// Why a model cannot be deleted
+pub fn shared(entry: &Entry) -> String {
+    format!(
+        "{entry} is in the folder of Hugging Face, which other programs use, too. Only they can \
+         delete it, for example with `hf cache rm`"
+    )
+}
+
+/// Deletes a model from this computer.
+pub fn remove(name: &str) -> Result {
+    let entry = find(name)?;
+    let entry = match entry.here() {
+        // A download that was stopped can also leave something.
+        Err(llm::Error::NotHere(_)) => entry,
+        found => found?,
+    };
+    match entry.remove()? {
+        0 if entry.is_shared() => Err(shared(&entry).into()),
+        0 => Err(format!("{entry} is not on this computer").into()),
+        freed => {
+            eprintln!("Deleted {entry}, which had {}", gigabytes(freed));
+            Ok(())
+        }
+    }
+}
+
 /// Opens a model that is on this computer.
 pub fn open(entry: &Entry, device: &Device, place: &Place) -> Result<Model> {
     if !(place.memory > 0.0 && place.memory <= 1.0) {
         return Err("--memory has to be above 0 and at most 1".into());
     }
+    check_size(entry, device)?;
     let memory = device.memory().ok().flatten();
-    if let Some(memory) = total_memory(device).filter(|&memory| entry.version.memory > memory) {
-        let message = too_large(entry, device, memory);
-        return Err(format!("{message}. `ollm list` shows what fits").into());
-    }
     let options = Model::options().device(device).memory(place.memory);
     options.open(&entry.to_string()).map_err(|error| {
         let text = describe(&error);

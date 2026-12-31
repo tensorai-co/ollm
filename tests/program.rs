@@ -1,170 +1,23 @@
 //! Runs the real program with a tiny model. The model has random weights, so what it
 //! writes makes no sense. The network is off.
 
+mod common;
+
 use std::{
     fs,
-    io::{BufRead, BufReader, Read, Write},
+    io::{Read, Write},
     net::TcpStream,
-    path::Path,
-    process::{Child, Command, Output, Stdio},
-    sync::LazyLock,
+    process::{Command, Output, Stdio},
     thread,
     time::{Duration, Instant},
 };
 
 use base64::{Engine, engine::general_purpose::STANDARD};
-use llm::catalog::find;
+use common::*;
 use serde_json::{Value, json};
-use tempfile::TempDir;
-
-/// A name from the list. In the tests, a tiny model takes its place. It knows 41 tokens: the
-/// small letters and a few others.
-const MODEL: &str = "qwen3:0.6b";
-
-/// A base model from the list. The same tiny model stands for it, without a template.
-const BASE: &str = "tri-base:0.5b";
-
-/// A model from the list that can use tools. The same tiny model stands for it, but with the
-/// letters for JSON.
-const TOOLS: &str = "qwen3:1.7b";
-
-/// A model from the list that can read pictures. A tiny model of the same kind stands for it,
-/// with the same tokenizer as the others and the marks for pictures.
-const SEES: &str = "qwen3.5:0.8b";
 
 /// A PNG file with 24 x 16 pixels, red on the left and blue on the right
 const PICTURE: &str = "iVBORw0KGgoAAAANSUhEUgAAABgAAAAQCAIAAACDRijCAAAAHklEQVR42mM4ISdHEBGh5ATDqEGjBo0aNGoQZQYBAOinhhDdMNLQAAAAAElFTkSuQmCC";
-
-const TINY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/tiny");
-
-const TINY_IMAGE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/tiny-image");
-
-/// The folder of downloaded models, which has only the tiny ones.
-fn cache() -> &'static Path {
-    static CACHE: LazyLock<TempDir> = LazyLock::new(|| {
-        let cache = tempfile::tempdir().unwrap();
-        for name in [MODEL, BASE, TOOLS, SEES] {
-            let address = &find(name).unwrap().version.address;
-            let path = address.trim_start_matches("https://huggingface.co/");
-            let (page, commit) = path.split_once("/tree/").unwrap();
-            let folder = format!("models--{}/snapshots/{commit}", page.replace('/', "--"));
-            let folder = cache.path().join(folder);
-            fs::create_dir_all(&folder).unwrap();
-            let sources = [TINY, TINY_IMAGE];
-            for source in &sources[..1 + usize::from(name == SEES)] {
-                for file in fs::read_dir(source).unwrap() {
-                    let file = file.unwrap();
-                    fs::copy(file.path(), folder.join(file.file_name())).unwrap();
-                }
-            }
-            if name == BASE {
-                fs::write(folder.join("tokenizer_config.json"), "{}").unwrap();
-            }
-            if name == TOOLS {
-                can_use_tools(&folder);
-            }
-            if name == SEES {
-                can_see(&folder);
-            }
-        }
-        cache
-    });
-    CACHE.path()
-}
-
-/// Adds the marks for pictures.
-fn can_see(folder: &Path) {
-    let path = folder.join("tokenizer.json");
-    let mut tokenizer = read(&fs::read_to_string(&path).unwrap());
-    let marks = ["<|vision_end|>", "<|vision_start|>", "<|image_pad|>"];
-    for (id, token) in [57, 58, 60].into_iter().zip(marks) {
-        tokenizer["added_tokens"]
-            .as_array_mut()
-            .unwrap()
-            .push(json!({
-                "id": id, "content": token, "special": true, "normalized": false,
-                "single_word": false, "lstrip": false, "rstrip": false,
-            }));
-    }
-    fs::write(path, tokenizer.to_string()).unwrap();
-    let template = "\
-        {% for message in messages %}{{ '<|model|>' if message.role == 'assistant' else '<|user|>' }}\
-        {% if message.content is string %}{{ message.content }}{% else %}\
-        {% for part in message.content %}{% if part.type == 'image' %}\
-        <|vision_start|><|image_pad|><|vision_end|>{% else %}{{ part.text }}{% endif %}\
-        {% endfor %}{% endif %}<|end|>{% endfor %}<|model|>";
-    let config = json!({"chat_template": template, "eos_token": "<|end|>"});
-    fs::write(folder.join("tokenizer_config.json"), config.to_string()).unwrap();
-}
-
-/// Changes the tokenizer of a tiny model.
-fn can_use_tools(folder: &Path) {
-    let letter = |char| match char {
-        ' ' => "\u{120}".to_owned(),
-        '\n' => "\u{10a}".to_owned(),
-        char => String::from(char),
-    };
-    // The model has scores for 64 tokens. All others are only for prompts.
-    let first = "{}[]\":,.-0123456789abcdefgilmnorstuy_ <>/\\\n";
-    let control = [
-        "<|end|>",
-        "<|user|>",
-        "<|model|>",
-        "<tool_call>",
-        "</tool_call>",
-    ];
-    let others = (' '..='~').filter(|char| !first.contains(*char));
-    let words = first.chars().map(letter).chain(control.map(str::to_owned));
-    let words = words.chain(others.map(letter)).enumerate();
-    let vocab = words.map(|(id, word)| (word, id.into()));
-    let added = control.iter().enumerate().map(|(at, token)| {
-        json!({
-            "id": first.len() + at, "content": token, "special": true, "normalized": false,
-            "single_word": false, "lstrip": false, "rstrip": false,
-        })
-    });
-    let path = folder.join("tokenizer.json");
-    let mut tokenizer = read(&fs::read_to_string(&path).unwrap());
-    tokenizer["added_tokens"] = added.collect();
-    tokenizer["model"]["vocab"] = Value::Object(vocab.collect());
-    fs::write(path, tokenizer.to_string()).unwrap();
-
-    let template = "\
-        {% for tool in tools or [] %}<|user|>{{ tool.function.name }}\
-        {{ tool.function.description or '' }}<|end|>{% endfor %}\
-        {% for message in messages %}{% if message.role == 'assistant' %}<|model|>\
-        {{ message.reasoning_content or '' }}\
-        {{ message.content or '' }}{% for call in message.tool_calls or [] %}<tool_call>\
-        {{ {'name': call.function.name, 'arguments': call.function.arguments} | tojson }}\
-        </tool_call>{% endfor %}{% else %}<|user|>{{ message.content }}{% endif %}<|end|>\
-        {% endfor %}<|model|>";
-    let config = json!({"chat_template": template, "eos_token": "<|end|>"});
-    fs::write(folder.join("tokenizer_config.json"), config.to_string()).unwrap();
-    let path = folder.join("config.json");
-    let mut config = read(&fs::read_to_string(&path).unwrap());
-    config["max_position_embeddings"] = 2048.into();
-    fs::write(path, config.to_string()).unwrap();
-}
-
-fn ollm(arguments: &[&str]) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_ollm"));
-    command.args(arguments).env("HF_HUB_OFFLINE", "1");
-    command.env("HF_HUB_CACHE", cache());
-    for name in ["OLLM_API_KEY", "OLLM_HOST", "OLLM_PORT", "OLLM_MEMORY"] {
-        command.env_remove(name);
-    }
-    command.env("OLLM_DEVICE", "cpu").stdin(Stdio::null());
-    command
-}
-
-fn text(bytes: &[u8]) -> String {
-    String::from_utf8(bytes.to_vec()).unwrap()
-}
-
-fn error(output: &Output) -> String {
-    assert_eq!(output.status.code(), Some(1));
-    text(&output.stderr)
-}
 
 #[test]
 fn answers_a_prompt() {
@@ -203,7 +56,8 @@ fn says_what_is_wrong() {
         assert!(run(&["add", name]).contains("`ollm list`"));
     }
     assert!(run(&["add", "Qwen/Qwen3-0.6B"]).contains("It is called `qwen3:0.6b`"));
-    assert!(run(&["serve"]).contains("which model?"));
+    assert!(run(&["serve", "--served-model-name", "a"]).contains("needs the model"));
+    assert!(run(&["rm", "qwen3:32b"]).contains("is not on this computer"));
     assert!(run(&["run", MODEL]).contains("nothing to answer"));
     assert!(run(&["run", MODEL, "hi", "--memory", "2"]).contains("--memory"));
     assert!(run(&["run", MODEL, "hi", "--device", "tpu"]).contains("no device `tpu`"));
@@ -215,7 +69,7 @@ fn only_add_downloads() {
     let cache = tempfile::tempdir().unwrap();
     let run = |command: &str, model: &str| {
         let mut command = ollm(&[command, model]);
-        let output = command.env("HF_HUB_CACHE", cache.path()).output();
+        let output = command.env("OLLM_MODELS", cache.path()).output();
         error(&output.unwrap())
     };
     let small = "qwen3.5:4b@q4_k_m";
@@ -224,7 +78,7 @@ fn only_add_downloads() {
         assert!(run(command, small).contains(&expected));
     }
     let mut command = ollm(&["run", small, "hi"]);
-    let output = command.env("HF_HUB_CACHE", cache.path()).output().unwrap();
+    let output = command.env("OLLM_MODELS", cache.path()).output().unwrap();
     assert!(error(&output).contains(&expected));
     assert!(run("add", small).contains("the network is off"));
     assert!(run("add", "--no-progress").contains("which model?"));
@@ -281,7 +135,7 @@ fn measures_the_speed() {
 fn lists_models() {
     let cache = tempfile::tempdir().unwrap();
     let list = |arguments: &[&str]| {
-        let output = ollm(arguments).env("HF_HUB_CACHE", cache.path()).output();
+        let output = ollm(arguments).env("OLLM_MODELS", cache.path()).output();
         text(&output.unwrap().stdout)
     };
     let all = list(&["list"]);
@@ -295,84 +149,6 @@ fn lists_models() {
     let address = entries[0]["address"].as_str().unwrap();
     assert!(address.starts_with("https://huggingface.co/") && address.contains("/tree/"));
     assert_eq!(entries[0]["downloaded"], false);
-}
-
-/// Ends with the test.
-struct Server {
-    child: Child,
-    port: u16,
-}
-
-impl Server {
-    fn start(more: &[&str]) -> Self {
-        Self::with(MODEL, more)
-    }
-
-    fn with(model: &str, more: &[&str]) -> Self {
-        let start = ["serve", model, "--port", "0", "--served-model-name", "tiny"];
-        let mut command = ollm(&[&start, more].concat());
-        let mut child = command.stderr(Stdio::piped()).spawn().unwrap();
-        let mut lines = BufReader::new(child.stderr.take().unwrap()).lines();
-        let ready = lines.find_map(|line| {
-            let line = line.unwrap();
-            let address = line.strip_prefix("Ready at http://127.0.0.1:")?;
-            address.strip_suffix("/v1")?.parse().ok()
-        });
-        thread::spawn(move || lines.for_each(drop));
-        Self {
-            child,
-            port: ready.expect("the server did not start"),
-        }
-    }
-
-    fn call(&self, path: &str, body: Option<Value>, key: Option<&str>) -> (u16, String) {
-        let address = format!("http://127.0.0.1:{}{path}", self.port);
-        let config = ureq::Agent::config_builder().http_status_as_error(false);
-        let agent = ureq::Agent::new_with_config(config.build());
-        let key = key.map(|key| format!("Bearer {key}")).unwrap_or_default();
-        let reply = match body {
-            Some(body) => agent
-                .post(address)
-                .header("Authorization", key)
-                .send_json(body),
-            None => agent.get(address).header("Authorization", key).call(),
-        };
-        let mut reply = reply.unwrap();
-        let text = reply.body_mut().read_to_string().unwrap();
-        (reply.status().as_u16(), text)
-    }
-
-    fn respond(&self, more: Value) -> (u16, String) {
-        let mut body = json!({
-            "model": "tiny", "input": "all", "max_output_tokens": 8, "temperature": 0,
-        });
-        body.as_object_mut()
-            .unwrap()
-            .extend(more.as_object().unwrap().clone());
-        self.call("/v1/responses", Some(body), None)
-    }
-
-    fn chat(&self, more: Value) -> (u16, String) {
-        let mut body = json!({
-            "model": "tiny", "messages": [{"role": "user", "content": "all"}],
-            "max_tokens": 8, "temperature": 0,
-        });
-        body.as_object_mut()
-            .unwrap()
-            .extend(more.as_object().unwrap().clone());
-        self.call("/v1/chat/completions", Some(body), None)
-    }
-}
-
-impl Drop for Server {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
-
-fn read(text: &str) -> Value {
-    serde_json::from_str(text).unwrap()
 }
 
 #[test]

@@ -1,9 +1,6 @@
 //! What both forms of requests share.
 
-use std::{
-    hash::{BuildHasher, RandomState},
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::hash::{BuildHasher, RandomState};
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use llm::{Content, Image, Message, ReasoningEffort, Role, TextRequest};
@@ -182,10 +179,4 @@ pub fn new_id(start: &str) -> String {
     // Each `RandomState` has new random keys.
     let random = RandomState::new().hash_one(());
     format!("{start}{random:016x}")
-}
-
-/// Seconds since 1970
-pub fn now() -> u64 {
-    let now = SystemTime::now().duration_since(UNIX_EPOCH);
-    now.unwrap_or_default().as_secs()
 }
