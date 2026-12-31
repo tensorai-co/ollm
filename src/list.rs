@@ -70,7 +70,7 @@ fn table(models: &[(&Listed, Vec<(Entry, bool)>)], memory: Option<u64>) -> Strin
     let width = models.iter().map(|(model, _)| model.name.len()).max();
     let width = width.unwrap_or(0) + 2;
     let mut text = String::new();
-    let mut marks = [false; 3];
+    let mut marks = [false; 2];
     if !models.is_empty() {
         let sizes = ["ORIGINAL", "8 BITS", "4 BITS"].map(|size| format!("{size:<CELL$}"));
         let _ = writeln!(text, "{:<width$}{}", "NAME", sizes.concat().trim_end());
@@ -85,9 +85,9 @@ fn table(models: &[(&Listed, Vec<(Entry, bool)>)], memory: Option<u64>) -> Strin
             for (entry, is_here) in entries {
                 let version = entry.version;
                 let is_large = memory.is_some_and(|memory| !fits(entry, memory));
-                let found = [*is_here, version.maker().is_some(), is_large && !is_here];
+                let found = [*is_here, is_large && !is_here];
                 let mut cell = format!("{} {}", version.name, gigabytes(version.download));
-                for ((mark, found), seen) in ["+", "*", "!"].iter().zip(found).zip(&mut marks) {
+                for ((mark, found), seen) in ["+", "!"].iter().zip(found).zip(&mut marks) {
                     if found {
                         cell += mark;
                         *seen = true;
@@ -104,11 +104,7 @@ fn table(models: &[(&Listed, Vec<(Entry, bool)>)], memory: Option<u64>) -> Strin
             let _ = writeln!(text, "{:<width$}{}", model.name, cells.trim_end());
         }
     }
-    let notes = [
-        "+ is on this computer",
-        "* is from unsloth, because the publisher has none",
-        "! is too large for this GPU",
-    ];
+    let notes = ["+ is on this computer", "! is too large for this GPU"];
     if marks.contains(&true) {
         text += "\n";
     }

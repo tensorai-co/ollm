@@ -15,7 +15,7 @@ program written in Rust, so there is no Python to set up.
 
 ## Highlights
 
-- **115 models, each in up to three sizes.** Pick one by its name, such as `qwen3.5:4b`. The results of
+- **124 models, each in up to three sizes.** Pick one by its name, such as `qwen3.5:4b`. The results of
   each model were compared with Transformers.
 - **Two commands.** `ollm add` downloads a model, and `ollm run` starts a chat.
 - **An API you know.** `ollm serve` works with the OpenAI libraries, with streaming and reasoning.
@@ -85,7 +85,7 @@ A name is `model:size@version`. The version says how small the numbers are:
 
 Without a version, you get the original, or the one with 8 bits if the original has more than 24 GB.
 Smaller versions come from the publisher too, or from [unsloth](https://huggingface.co/unsloth) if
-the publisher has none. `ollm list` marks those.
+the publisher has none.
 
 Every version stands for the same exact files on every computer. `ollm list --json` shows
 where they come from.
