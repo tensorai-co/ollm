@@ -117,7 +117,7 @@ checksum = "1e479a42d1e9018dfd6bc42c7c719078ec5a9f697a53520cbdf076569af6fcf9"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.12",
+ "syn 3.0.14",
 ]
 
 [[package]]
@@ -286,7 +286,7 @@ dependencies = [
  "prettyplease",
  "proc-macro2",
  "quote",
- "syn 3.0.12",
+ "syn 3.0.14",
 ]
 
 [[package]]
@@ -323,7 +323,7 @@ checksum = "6a1f896587b6f2c069c73d2f0913e2d590c3990285cd2f0b6aa02b786b4c679c"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.12",
+ "syn 3.0.14",
 ]
 
 [[package]]
@@ -398,7 +398,7 @@ dependencies = [
  "heck",
  "proc-macro2",
  "quote",
- "syn 3.0.12",
+ "syn 3.0.14",
 ]
 
 [[package]]
@@ -648,7 +648,7 @@ dependencies = [
  "proc-macro2",
  "quote",
  "strsim",
- "syn 3.0.12",
+ "syn 3.0.14",
 ]
 
 [[package]]
@@ -659,7 +659,7 @@ checksum = "2ac7135c3ef02b2f7833bbeb1be5ba7f966dcde8a87c6b87f65a778d71a02785"
 dependencies = [
  "darling_core",
  "quote",
- "syn 3.0.12",
+ "syn 3.0.14",
 ]
 
 [[package]]
@@ -729,7 +729,7 @@ checksum = "c6232dd377dcc64799954cbd3a9bb882e9cdc1308ccd87b1c098f1fb2eaf82a8"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.12",
+ "syn 3.0.14",
 ]
 
 [[package]]
@@ -911,7 +911,7 @@ checksum = "9fb9654ba8355388abeb8dcb4fc62f511300867002afc858860463bdd9fe0c44"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.12",
+ "syn 3.0.14",
 ]
 
 [[package]]
@@ -1408,7 +1408,7 @@ dependencies = [
  "jiff-core",
  "proc-macro2",
  "quote",
- "syn 3.0.12",
+ "syn 3.0.14",
 ]
 
 [[package]]
@@ -1452,7 +1452,7 @@ dependencies = [
  "quote",
  "rustc_version",
  "simd_cesu8",
- "syn 3.0.12",
+ "syn 3.0.14",
 ]
 
 [[package]]
@@ -1714,7 +1714,7 @@ dependencies = [
 [[package]]
 name = "nn-build"
 version = "0.1.0"
-source = "git+https://github.com/tensorai-co/nn#bb9ff6e11b7197ca334f58d6f99a91ef662e6f92"
+source = "git+https://github.com/tensorai-co/nn#aa8c8dba8d8ff2cd9845ffc69c23cd3c4d2c4cb6"
 dependencies = [
  "lzma-rust2",
  "sha2",
@@ -1725,7 +1725,7 @@ dependencies = [
 [[package]]
 name = "nn-core"
 version = "0.1.0"
-source = "git+https://github.com/tensorai-co/nn#bb9ff6e11b7197ca334f58d6f99a91ef662e6f92"
+source = "git+https://github.com/tensorai-co/nn#aa8c8dba8d8ff2cd9845ffc69c23cd3c4d2c4cb6"
 dependencies = [
  "bytemuck",
  "half",
@@ -1734,7 +1734,7 @@ dependencies = [
 [[package]]
 name = "nn-cpu"
 version = "0.1.0"
-source = "git+https://github.com/tensorai-co/nn#bb9ff6e11b7197ca334f58d6f99a91ef662e6f92"
+source = "git+https://github.com/tensorai-co/nn#aa8c8dba8d8ff2cd9845ffc69c23cd3c4d2c4cb6"
 dependencies = [
  "bytemuck",
  "half",
@@ -1746,7 +1746,7 @@ dependencies = [
 [[package]]
 name = "nn-cuda"
 version = "0.1.0"
-source = "git+https://github.com/tensorai-co/nn#bb9ff6e11b7197ca334f58d6f99a91ef662e6f92"
+source = "git+https://github.com/tensorai-co/nn#aa8c8dba8d8ff2cd9845ffc69c23cd3c4d2c4cb6"
 dependencies = [
  "libloading",
  "log",
@@ -1758,7 +1758,7 @@ dependencies = [
 [[package]]
 name = "nn-kernels"
 version = "0.1.0"
-source = "git+https://github.com/tensorai-co/nn#bb9ff6e11b7197ca334f58d6f99a91ef662e6f92"
+source = "git+https://github.com/tensorai-co/nn#aa8c8dba8d8ff2cd9845ffc69c23cd3c4d2c4cb6"
 
 [[package]]
 name = "ntapi"
@@ -1861,7 +1861,7 @@ dependencies = [
 
 [[package]]
 name = "ollm"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "axum",
  "clap",
@@ -1870,6 +1870,7 @@ dependencies = [
  "rustyline",
  "serde",
  "serde_json",
+ "signal-hook",
  "tempfile",
  "tensorai-llm",
  "tokio",
@@ -1950,7 +1951,7 @@ checksum = "358938fd6df944c1e44bb328b60fb275f13c804aac47ba26a1165d45a3f87756"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.12",
+ "syn 3.0.14",
 ]
 
 [[package]]
@@ -2002,7 +2003,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "34578cb2432d558ff01ef44f21674a72cdce9992b1ee50048d0f27c8f7ffdf40"
 dependencies = [
  "proc-macro2",
- "syn 3.0.12",
+ "syn 3.0.14",
 ]
 
 [[package]]
@@ -2461,14 +2462,14 @@ checksum = "b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.12",
+ "syn 3.0.14",
 ]
 
 [[package]]
 name = "serde_json"
-version = "1.0.157"
+version = "1.0.158"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
+checksum = "32677bed4724cf5acfc0a6e253be59bdf934239bd35e0e5f7c67966db69bf39a"
 dependencies = [
  "foldhash",
  "indexmap",
@@ -2498,7 +2499,7 @@ checksum = "8d3b1629de253c70a0508c3899572da79ca359fdab27c7920ff00406df418906"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.12",
+ "syn 3.0.14",
 ]
 
 [[package]]
@@ -2558,6 +2559,16 @@ name = "shlex"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
+
+[[package]]
+name = "signal-hook"
+version = "0.4.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e172ce136889b21a5488cfe8601c0a2c97cff11816705e9ab91943b4778efb07"
+dependencies = [
+ "libc",
+ "signal-hook-registry",
+]
 
 [[package]]
 name = "signal-hook-registry"
@@ -2681,9 +2692,9 @@ dependencies = [
 
 [[package]]
 name = "syn"
-version = "3.0.12"
+version = "3.0.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b72eeaa69e2cd64084ba427a92c2838858189ee7942021345e2e5cedf20f3ae5"
+checksum = "eb102dd243519ded5f695c9d8e4dcf10756668fc35e65f6ed224d41b6f616c01"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2707,7 +2718,7 @@ checksum = "901704edd0dfe137f1987838ee4f259e4e063c31371bdb423f7ae38ec6f77f02"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.12",
+ "syn 3.0.14",
 ]
 
 [[package]]
@@ -2770,9 +2781,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "tensorai-gguf"
+version = "0.1.0"
+source = "git+https://github.com/tensorai-co/gguf#72ded898f1bc21d02ac984f0bcadb347bc194a9e"
+dependencies = [
+ "bytemuck",
+]
+
+[[package]]
 name = "tensorai-hf"
 version = "0.1.0"
-source = "git+https://github.com/tensorai-co/hf#1e525780c42f3be512f1a206df1bbaf735d56702"
+source = "git+https://github.com/tensorai-co/hf#579acf5065b5c85fc4de476e324d56b364f6e8bd"
 dependencies = [
  "hf-hub",
  "serde_json",
@@ -2781,13 +2800,15 @@ dependencies = [
 [[package]]
 name = "tensorai-llm"
 version = "0.1.0"
-source = "git+https://github.com/tensorai-co/llm#8f90d5238249aa3036e56edb73cc1e2ca79b6a3c"
+source = "git+https://github.com/tensorai-co/llm#9359807fddf0a60346328a4d4b6ddf013fff7838"
 dependencies = [
+ "half",
  "jiff",
  "minijinja",
  "minijinja-contrib",
  "serde",
  "serde_json",
+ "tensorai-gguf",
  "tensorai-hf",
  "tensorai-nn",
  "tensorai-safetensors",
@@ -2797,7 +2818,7 @@ dependencies = [
 [[package]]
 name = "tensorai-nn"
 version = "0.1.0"
-source = "git+https://github.com/tensorai-co/nn#bb9ff6e11b7197ca334f58d6f99a91ef662e6f92"
+source = "git+https://github.com/tensorai-co/nn#aa8c8dba8d8ff2cd9845ffc69c23cd3c4d2c4cb6"
 dependencies = [
  "half",
  "nn-core",
@@ -2848,7 +2869,7 @@ checksum = "8affb847cf9e2042115052c2c7103652ebffd3a83225849e2434b0266e7a0e1f"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.12",
+ "syn 3.0.14",
  "unicode-ident",
 ]
 
@@ -2931,7 +2952,7 @@ checksum = "78773a2a397f451582ce068015985c33193cf6dea8b74d2a639fe457b2f07b0e"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.12",
+ "syn 3.0.14",
 ]
 
 [[package]]
@@ -3071,7 +3092,7 @@ checksum = "a1bf18edb3c3149ac77584ae2b04ad490ff938f9acf35a61296cf105509fef64"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.12",
+ "syn 3.0.14",
 ]
 
 [[package]]
@@ -3381,7 +3402,7 @@ dependencies = [
  "bumpalo",
  "proc-macro2",
  "quote",
- "syn 3.0.12",
+ "syn 3.0.14",
  "wasm-bindgen-shared",
 ]
 
@@ -3893,7 +3914,7 @@ checksum = "ec8ebde2db3681e8c9980cc27822030e68752690ddfa9473e739aeb4dbde6d71"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.12",
+ "syn 3.0.14",
  "synstructure",
 ]
 
@@ -3934,7 +3955,7 @@ checksum = "f75b4683f6c7f45248d4d64056a24298c6281e0993356d7d1b4a1a962ef10d4a"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.12",
+ "syn 3.0.14",
  "synstructure",
 ]
 
@@ -3974,7 +3995,7 @@ checksum = "c3743ddbf47738d929cd1ae2e199d40d0162979dfe31aef8ae646d2bf00bf97a"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.12",
+ "syn 3.0.14",
 ]
 
 [[package]]

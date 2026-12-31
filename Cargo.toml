@@ -1,6 +1,6 @@
 [package]
 name = "ollm"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT"
@@ -21,10 +21,11 @@ axum = { version = "0.8", default-features = false, features = ["http1", "json",
 clap = { version = "4", features = ["derive", "env"] }
 ctrlc = "3"
 futures-util = { version = "0.3", default-features = false }
-llm = { package = "tensorai-llm", git = "https://github.com/tensorai-co/llm", features = ["hf"] }
+llm = { package = "tensorai-llm", git = "https://github.com/tensorai-co/llm" }
 rustyline = { version = "19", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+signal-hook = { version = "0.4", default-features = false }
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "time"] }
 
 [dev-dependencies]

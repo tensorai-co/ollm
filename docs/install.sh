@@ -110,7 +110,8 @@ main() {
             say ""
             ;;
     esac
-    say "To pick a model and chat:  ollm run"
+    say "To pick a model:   ollm add"
+    say "To chat with it:   ollm run"
 }
 
 # The last line, so that half a download does nothing

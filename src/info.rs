@@ -1,30 +1,40 @@
 //! `ollm info`
 
-use llm::{hf, nn::Device};
+use llm::{
+    catalog::{Entry, Listed, folder, models},
+    nn::Device,
+};
 
 use crate::{
-    Result,
-    catalog::MODELS,
-    describe,
+    Result, describe,
     open::{gigabytes, has_cublaslt},
+    print,
 };
 
 pub fn info() -> Result {
-    println!("ollm      {}", env!("CARGO_PKG_VERSION"));
+    let mut lines = vec![format!("ollm      {}", env!("CARGO_PKG_VERSION"))];
     let mut index = 0;
     loop {
         let device = match Device::cuda(index) {
             Ok(device) => device,
             Err(error) if index == 0 => {
-                println!("GPU       none ({})", describe(&error));
+                lines.push(format!("GPU       none ({})", describe(&error)));
                 break;
             }
             Err(_) => break,
         };
-        println!("cuda:{index}    {} ({})", device.name(), device.arch());
+        lines.push(format!(
+            "cuda:{index}    {} ({})",
+            device.name(),
+            device.arch()
+        ));
         if let Some(memory) = device.memory()? {
             let (free, total) = (memory.free as u64, memory.total as u64);
-            println!("          {} of {} free", gigabytes(free), gigabytes(total));
+            lines.push(format!(
+                "          {} of {} free",
+                gigabytes(free),
+                gigabytes(total)
+            ));
         }
         if index == 0 {
             let found = if has_cublaslt(&device) == Some(true) {
@@ -32,12 +42,18 @@ pub fn info() -> Result {
             } else {
                 "not found, only needed for more speed"
             };
-            println!("cuBLASLt  {found}");
+            lines.push(format!("cuBLASLt  {found}"));
         }
         index += 1;
     }
-    let here = MODELS.iter().filter(|entry| entry.is_here()).count();
-    let folder = hf::options().folder()?;
-    println!("models    {} ({here} from `ollm list`)", folder.display());
-    Ok(())
+    let here = models()
+        .iter()
+        .flat_map(Listed::entries)
+        .filter(Entry::is_here)
+        .count();
+    lines.push(format!(
+        "models    {} ({here} downloaded)",
+        folder()?.display()
+    ));
+    print(&(lines.join("\n") + "\n"))
 }

@@ -1,7 +1,6 @@
 //! oLLM - Open Inference Large Language Models
 
 mod bench;
-mod catalog;
 mod cli;
 mod info;
 mod list;
@@ -9,19 +8,35 @@ mod open;
 mod run;
 mod serve;
 
-use std::{error::Error, process::ExitCode};
+use std::{
+    error::Error,
+    io::{ErrorKind, Write, stdout},
+};
 
 use clap::Parser;
 
 type Result<T = (), E = Box<dyn Error + Send + Sync>> = std::result::Result<T, E>;
 
-fn main() -> ExitCode {
-    match cli::Cli::parse().run() {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            eprintln!("error: {}", describe(&*error));
-            ExitCode::FAILURE
-        }
+fn main() {
+    let result = cli::Cli::parse().run();
+    if let Err(error) = &result {
+        eprintln!("error: {}", describe(&**error));
+    }
+    end(i32::from(result.is_err()))
+}
+
+/// Ends the program at once, also while a model still loads or answers on another thread. The
+/// usual way would let the GPU driver clean up under it, and that can crash.
+fn end(code: i32) -> ! {
+    let _ = stdout().flush();
+    signal_hook::low_level::exit(code)
+}
+
+/// Prints text. It is no error if nobody reads all of it, as in `ollm list | head`.
+fn print(text: &str) -> Result {
+    match stdout().write_all(text.as_bytes()) {
+        Err(error) if error.kind() == ErrorKind::BrokenPipe => Ok(()),
+        result => Ok(result?),
     }
 }
 

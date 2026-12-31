@@ -2,21 +2,57 @@
 //! writes makes no sense. The network is off.
 
 use std::{
+    fs,
     io::{BufRead, BufReader, Read, Write},
     net::TcpStream,
+    path::Path,
     process::{Child, Command, Output, Stdio},
+    sync::LazyLock,
     thread,
     time::{Duration, Instant},
 };
 
+use llm::catalog::find;
 use serde_json::{Value, json};
+use tempfile::TempDir;
 
-/// A folder with a tiny model. It knows 41 tokens: the small letters and a few others.
-const MODEL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/tiny");
+/// A name from the list. In the tests, a tiny model takes its place. It knows 41 tokens: the
+/// small letters and a few others.
+const MODEL: &str = "qwen3:0.6b";
+
+/// A base model from the list. The same tiny model stands for it, without a template.
+const BASE: &str = "tri-base:0.5b";
+
+const TINY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/tiny");
+
+/// The folder of downloaded models, which has only the tiny ones.
+fn cache() -> &'static Path {
+    static CACHE: LazyLock<TempDir> = LazyLock::new(|| {
+        let cache = tempfile::tempdir().unwrap();
+        for name in [MODEL, BASE] {
+            let address = &find(name).unwrap().version.address;
+            let path = address.trim_start_matches("https://huggingface.co/");
+            let (page, commit) = path.split_once("/tree/").unwrap();
+            let folder = format!("models--{}/snapshots/{commit}", page.replace('/', "--"));
+            let folder = cache.path().join(folder);
+            fs::create_dir_all(&folder).unwrap();
+            for file in fs::read_dir(TINY).unwrap() {
+                let file = file.unwrap();
+                fs::copy(file.path(), folder.join(file.file_name())).unwrap();
+            }
+            if name == BASE {
+                fs::write(folder.join("tokenizer_config.json"), "{}").unwrap();
+            }
+        }
+        cache
+    });
+    CACHE.path()
+}
 
 fn ollm(arguments: &[&str]) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_ollm"));
     command.args(arguments).env("HF_HUB_OFFLINE", "1");
+    command.env("HF_HUB_CACHE", cache());
     for name in ["OLLM_API_KEY", "OLLM_HOST", "OLLM_PORT", "OLLM_MEMORY"] {
         command.env_remove(name);
     }
@@ -61,12 +97,48 @@ fn answers_a_prompt() {
 fn says_what_is_wrong() {
     let run = |arguments: &[&str]| error(&ollm(arguments).output().unwrap());
     assert!(run(&["run", "gpt-5", "hi"]).contains("there is no model `gpt-5`"));
-    assert!(run(&["pull", "qwen3"]).contains("Similar ones are"));
-    assert!(run(&["run", "./nothing", "hi"]).contains("nothing"));
+    assert!(run(&["add", "qwen3"]).contains("which size? There is qwen3:"));
+    assert!(run(&["add", "gemma4:e"]).contains("Similar ones are"));
+    assert!(run(&["add"]).contains("which model?"));
+    // Only names from the list work: no folders, and no pages.
+    for name in [TINY, "maker/model", "https://huggingface.co/maker/model"] {
+        assert!(run(&["run", name, "hi"]).contains("`ollm list`"));
+        assert!(run(&["add", name]).contains("`ollm list`"));
+    }
+    assert!(run(&["add", "Qwen/Qwen3-0.6B"]).contains("It is called `qwen3:0.6b`"));
     assert!(run(&["serve"]).contains("which model?"));
-    assert!(run(&["run", "qwen3-0.6b"]).contains("nothing to answer"));
+    assert!(run(&["run", MODEL]).contains("nothing to answer"));
     assert!(run(&["run", MODEL, "hi", "--memory", "2"]).contains("--memory"));
     assert!(run(&["run", MODEL, "hi", "--device", "tpu"]).contains("no device `tpu`"));
+}
+
+/// Only `ollm add` downloads. The other commands say how to call it.
+#[test]
+fn only_add_downloads() {
+    let cache = tempfile::tempdir().unwrap();
+    let run = |command: &str, model: &str| {
+        let mut command = ollm(&[command, model]);
+        let output = command.env("HF_HUB_CACHE", cache.path()).output();
+        error(&output.unwrap())
+    };
+    let small = "qwen3.5:4b@q4_k_m";
+    let expected = format!("{small} is not on this computer. This downloads it: ollm add {small}");
+    for command in ["serve", "bench"] {
+        assert!(run(command, small).contains(&expected));
+    }
+    let mut command = ollm(&["run", small, "hi"]);
+    let output = command.env("HF_HUB_CACHE", cache.path()).output().unwrap();
+    assert!(error(&output).contains(&expected));
+    assert!(run("add", small).contains("the network is off"));
+    assert!(run("add", "--no-progress").contains("which model?"));
+}
+
+#[test]
+fn base_models_continue_a_text() {
+    let output = ollm(&["run", BASE, "hello", "--max-tokens", "5"]).output();
+    let output = output.unwrap();
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    assert!(text(&output.stderr).contains("This is a base model"));
 }
 
 #[test]
@@ -116,12 +188,16 @@ fn lists_models() {
         text(&output.unwrap().stdout)
     };
     let all = list(&["list"]);
-    assert!(all.contains("Qwen3-0.6B") && all.contains("gpt-oss-20b"));
-    assert!(!list(&["ls", "qwen"]).contains("gpt-oss-20b"));
+    assert!(all.contains("qwen3:0.6b") && all.contains("gpt-oss:20b"));
+    assert!(!list(&["ls", "qwen"]).contains("gpt-oss:20b"));
     assert_eq!(list(&["list", "--downloaded"]), "");
+    let here = text(&ollm(&["list", "--downloaded"]).output().unwrap().stdout);
+    assert!(here.contains(MODEL) && here.contains(BASE) && !here.contains("gpt-oss"));
+    assert!(!all.contains(BASE));
     let entries: Value = serde_json::from_str(&list(&["list", "--json"])).unwrap();
-    let address = entries[0]["model"].as_str().unwrap();
+    let address = entries[0]["address"].as_str().unwrap();
     assert!(address.starts_with("https://huggingface.co/") && address.contains("/tree/"));
+    assert_eq!(entries[0]["downloaded"], false);
 }
 
 /// Ends with the test.

@@ -16,12 +16,17 @@ use crate::{Result, cli::RunArgs, open};
 const GRAY: &str = "\x1b[2m";
 const PLAIN: &str = "\x1b[0m";
 
+/// The most tokens of a model that does not chat. It rarely comes to an end by itself.
+const CONTINUED: usize = 256;
+
 pub fn run(args: RunArgs) -> Result {
     let prompt = prompt(&args)?;
     let device = open::device(args.place.device.as_deref())?;
-    let choice = open::choose(args.model.as_deref(), &device)?;
-    eprintln!("{} on {}", choice.name(), device.name());
-    let model = open::open(&choice, &device, &args.place)?;
+    let entry = open::choose(args.model.as_deref(), &device)?;
+    let model = open::open(&entry, &device, &args.place)?;
+    if !model.can_chat() {
+        eprintln!("This is a base model. It does not chat, and only continues what you write.");
+    }
 
     // Stops an answer. If there is none, it ends the program.
     let stop = Arc::new(AtomicBool::new(false));
@@ -30,7 +35,7 @@ pub fn run(args: RunArgs) -> Result {
     ctrlc::set_handler(move || {
         if !busy.load(Ordering::Relaxed) || signal.swap(true, Ordering::Relaxed) {
             eprintln!("{PLAIN}");
-            std::process::exit(130);
+            crate::end(130);
         }
     })?;
 
@@ -118,7 +123,13 @@ impl Chat {
 
     fn answer(&self) -> Result<Message> {
         let args = &self.args;
-        let mut request = self.model.chat(&self.messages);
+        let mut request = match self.messages.last() {
+            Some(last) if !self.model.can_chat() => {
+                let request = self.model.complete(&last.text);
+                request.max_tokens(CONTINUED)
+            }
+            _ => self.model.chat(&self.messages),
+        };
         if let Some(count) = args.max_tokens {
             request = request.max_tokens(count);
         }

@@ -2,59 +2,114 @@
 
 use std::{
     io::{IsTerminal, Write, stderr, stdin},
-    path::{Path, PathBuf},
     sync::Mutex,
     time::Instant,
 };
 
 use llm::{
-    Decoder, Model,
-    hf::{self, Progress},
+    Model, Progress,
+    catalog::{self, Entry, Listed, models},
     nn::{self, Device, DeviceKind, KernelInfo},
 };
 
-use crate::{
-    Result,
-    catalog::{Choice, Entry, MODELS, find},
-    cli::Place,
-    describe,
-};
+use crate::{Result, cli::Place, describe};
 
-/// Finds what somebody typed, or lets them pick a model.
-pub fn choose(text: Option<&str>, device: &Device) -> Result<Choice> {
-    match text {
-        Some(text) => find(text),
-        None if stdin().is_terminal() && stderr().is_terminal() => pick(device),
-        None => Err("which model? `ollm list` shows them".into()),
-    }
+fn find(text: &str) -> Result<Entry> {
+    catalog::find(text).map_err(|error| format!("{error}. `ollm list` shows all models").into())
 }
 
-/// Shows models that fit: first those that are already here, then the newest.
-fn pick(device: &Device) -> Result<Choice> {
-    const MOST: usize = 12;
-    let memory = total_memory(device);
-    let fits = |entry: &&Entry| memory.is_none_or(|memory| fits(entry, memory));
-    let (mut models, others): (Vec<_>, Vec<_>) = MODELS
-        .iter()
-        .filter(fits)
-        .partition(|entry| entry.is_here());
-    let more = others.into_iter().take(MOST.saturating_sub(models.len()));
-    models.extend(more);
-    eprintln!("Models for {}:\n", device.name());
-    for (number, entry) in (1..).zip(&models) {
-        let here = if entry.is_here() { "  downloaded" } else { "" };
-        let size = gigabytes(entry.download);
-        eprintln!("{number:>4}  {:<40} {size:>9}{here}", entry.name());
+fn here(entry: Entry) -> Result<Entry> {
+    entry.here().map_err(|error| match error {
+        llm::Error::NotHere(name) => {
+            format!("{name} is not on this computer. This downloads it: ollm add {name}").into()
+        }
+        error => error.into(),
+    })
+}
+
+/// Finds a model on this computer, or lets somebody pick one of them.
+pub fn choose(text: Option<&str>, device: &Device) -> Result<Entry> {
+    let entry = match text {
+        Some(text) => here(find(text)?)?,
+        None if is_terminal() => {
+            let here: Vec<_> = entries().filter(Entry::is_here).collect();
+            if here.is_empty() {
+                return Err("there are no models on this computer yet. `ollm add` gets one".into());
+            }
+            eprintln!("Models on this computer:\n");
+            self::here(pick(&here)?)?
+        }
+        None => {
+            return Err("which model? `ollm list --downloaded` shows those that are here".into());
+        }
+    };
+    eprintln!("{entry} on {}", device.name());
+    Ok(entry)
+}
+
+fn is_terminal() -> bool {
+    stdin().is_terminal() && stderr().is_terminal()
+}
+
+fn entries() -> impl Iterator<Item = Entry> {
+    models().iter().flat_map(Listed::entries)
+}
+
+/// Lets somebody pick a model by its number or by its name.
+fn pick(entries: &[Entry]) -> Result<Entry> {
+    for (number, entry) in (1..).zip(entries) {
+        let size = gigabytes(entry.version.download);
+        eprintln!("{number:>4}  {:<40} {size:>9}", entry.to_string());
     }
     eprint!("\nA number, or a name from `ollm list`: ");
     let mut line = String::new();
     stdin().read_line(&mut line)?;
     let line = line.trim();
     let number = line.parse::<usize>().ok();
-    match number.and_then(|number| models.get(number.checked_sub(1)?)) {
-        Some(entry) => Ok(Choice::Listed(entry)),
+    match number.and_then(|number| entries.get(number.checked_sub(1)?)) {
+        Some(entry) => Ok(*entry),
         None => find(line),
     }
+}
+
+/// Downloads a model. Without a name, it shows the newest models that fit.
+pub fn add(text: Option<&str>, has_bar: bool) -> Result {
+    const MOST: usize = 12;
+    let device = Device::best();
+    let memory = total_memory(&device);
+    let entry = match text {
+        Some(text) => find(text)?,
+        None if is_terminal() => {
+            let fits = |entry: &Entry| memory.is_none_or(|memory| fits(entry, memory));
+            // The largest version of each model that fits
+            let models = models().iter().filter(|model| !model.is_base);
+            let models = models.filter_map(|model| model.entries().find(fits));
+            let new: Vec<_> = models.filter(|entry| !entry.is_here()).take(MOST).collect();
+            eprintln!("New models for {}:\n", device.name());
+            pick(&new)?
+        }
+        None => return Err("which model? `ollm list` shows them".into()),
+    };
+    if let Some(memory) = memory.filter(|&memory| entry.version.memory > memory) {
+        let message = too_large(&entry, &device, memory);
+        eprintln!("{message}, so it cannot run here.");
+    }
+    eprintln!("Downloading {entry}");
+    let bar = Bar::default();
+    entry.download(move |progress| match progress {
+        Progress::Bytes { .. } if !has_bar => {}
+        progress => bar.show(progress),
+    })?;
+    eprintln!("Ready. This starts a chat: ollm run {entry}");
+    Ok(())
+}
+
+fn too_large(entry: &Entry, device: &Device, memory: u64) -> String {
+    let (needs, has) = (gigabytes(entry.version.memory), gigabytes(memory));
+    format!(
+        "{entry} needs about {needs}, but the {} has only {has}",
+        device.name()
+    )
 }
 
 /// Whether a GPU can use NVIDIA's library, or `None` for the CPU.
@@ -65,7 +120,7 @@ pub fn has_cublaslt(device: &Device) -> Option<bool> {
 
 /// Whether the weights leave room for a cache.
 pub fn fits(entry: &Entry, memory: u64) -> bool {
-    entry.memory < memory / 10 * 9
+    entry.version.memory < memory / 10 * 9
 }
 
 /// The memory of a GPU, or `None` for the CPU.
@@ -101,60 +156,18 @@ pub fn device(name: Option<&str>) -> Result<Device> {
     Ok(Device::cuda(index)?)
 }
 
-/// Downloads a model if it is not here, and returns its folder.
-fn fetch(choice: &Choice) -> Result<PathBuf> {
-    let bar = Bar::default();
-    let options = hf::options().progress(move |progress| bar.show(progress));
-    let options = Decoder::options().hf(options);
-    match choice {
-        Choice::Folder(folder) => Ok(folder.clone()),
-        Choice::Listed(entry) => Ok(options.fetch(&entry.address)?),
-        Choice::Other(name) => Ok(options.fetch(name)?),
-    }
-}
-
-pub fn pull(text: &str) -> Result<PathBuf> {
-    let choice = find(text)?;
-    if let Choice::Folder(folder) = &choice {
-        return Err(format!("{} is a folder, not a name", folder.display()).into());
-    }
-    eprintln!("{}", choice.name());
-    fetch(&choice)
-}
-
-/// Opens a model, and downloads it before if needed.
-pub fn open(choice: &Choice, device: &Device, place: &Place) -> Result<Model> {
-    load(&prepare(choice, device, place)?, device, place)
-}
-
-/// Downloads a model if needed, and returns its folder.
-pub fn prepare(choice: &Choice, device: &Device, place: &Place) -> Result<PathBuf> {
+/// Opens a model that is on this computer.
+pub fn open(entry: &Entry, device: &Device, place: &Place) -> Result<Model> {
     if !(place.memory > 0.0 && place.memory <= 1.0) {
         return Err("--memory has to be above 0 and at most 1".into());
     }
-    // This is better to know before a long download.
-    if let (Choice::Listed(entry), Some(memory)) = (choice, total_memory(device))
-        && entry.memory > memory
-    {
-        return Err(format!(
-            "{} needs more than {}, but the {} has only {}. `ollm list` shows what fits",
-            entry.name(),
-            gigabytes(entry.memory),
-            device.name(),
-            gigabytes(memory)
-        )
-        .into());
-    }
-    if let Choice::Other(name) = choice {
-        eprintln!("{name} is not in `ollm list`, so its results were not compared.");
-    }
-    fetch(choice)
-}
-
-pub fn load(folder: &Path, device: &Device, place: &Place) -> Result<Model> {
     let memory = device.memory().ok().flatten();
+    if let Some(memory) = total_memory(device).filter(|&memory| entry.version.memory > memory) {
+        let message = too_large(entry, device, memory);
+        return Err(format!("{message}. `ollm list` shows what fits").into());
+    }
     let options = Model::options().device(device).memory(place.memory);
-    options.open(folder).map_err(|error| {
+    options.open(&entry.to_string()).map_err(|error| {
         let text = describe(&error);
         match memory {
             // Usually, another program uses the GPU.
@@ -220,16 +233,78 @@ impl Bar {
         }
         state.shown = now;
         let seconds = (now - state.start).as_secs_f64();
-        let speed = (done - state.before.min(done)) as f64 / seconds.max(0.001);
-        let filled = (percent / 5) as usize;
-        let bar = "█".repeat(filled) + &"░".repeat(20 - filled.min(20));
-        let left = match (total - done.min(total)) as f64 / speed.max(1.0) {
-            left if is_last || seconds < 2.0 || left > 360_000.0 => String::new(),
-            left => format!("  {}:{:02} left", left as u64 / 60, left as u64 % 60),
-        };
-        let end = if is_last { "\n" } else { "" };
-        let speed = speed / 1e6;
-        eprint!("\r{bar} {percent:>3}%  {progress}  {speed:.0} MB/s{left}\x1b[K{end}");
+        let line = line(progress, state.before, seconds);
+        eprint!("\r{line}\x1b[K{}", if is_last { "\n" } else { "" });
         let _ = stderr().flush();
+    }
+}
+
+/// The bar, how much is here, how fast it goes, and how long it still takes.
+fn line(progress: Progress, before: u64, seconds: f64) -> String {
+    /// How many characters the bar has
+    const WIDTH: usize = 32;
+    let Progress::Bytes { done, total } = progress else {
+        return progress.to_string();
+    };
+    let done = done.min(total);
+    let share = if total == 0 {
+        1.0
+    } else {
+        done as f64 / total as f64
+    };
+    // It grows by half a character at a time.
+    let halves = (share * (2 * WIDTH) as f64) as usize;
+    let half = if halves % 2 == 1 { "╸" } else { "" };
+    let full = "━".repeat(halves / 2) + half;
+    let rest = "─".repeat(WIDTH - halves.div_ceil(2));
+    let speed = done.saturating_sub(before) as f64 / seconds.max(0.001);
+    let time = match (total - done) as f64 / speed.max(1.0) {
+        _ if done == total => format!("  in {}", clock(seconds)),
+        // The first numbers are far off.
+        left if seconds < 2.0 || left > 360_000.0 => String::new(),
+        left => format!("  {} left", clock(left)),
+    };
+    let (percent, speed) = ((share * 100.0) as u64, speed / 1e6);
+    // The rest of the bar is dim.
+    format!("{full}\x1b[2m{rest}\x1b[0m {percent:>3}%  {progress}  {speed:.0} MB/s{time}")
+}
+
+/// Seconds as `1:05`, or `2:01:05`.
+fn clock(seconds: f64) -> String {
+    let seconds = seconds as u64;
+    let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+    if hours > 0 {
+        format!("{hours}:{minutes:02}:{seconds:02}")
+    } else {
+        format!("{minutes}:{seconds:02}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_bar_fills_up() {
+        let total = 2_740_000_000;
+        let line = |done, seconds| {
+            let line = line(Progress::Bytes { done, total }, 0, seconds);
+            assert!(line.chars().filter(|char| "━╸─".contains(*char)).count() == 32);
+            line.replace("\x1b[2m", "").replace("\x1b[0m", "")
+        };
+        let start = line(0, 0.0);
+        assert!(start.starts_with("────") && start.contains("   0%  "));
+        assert!(!start.contains("left"));
+        let middle = line(total / 64 * 33, 10.0);
+        assert!(middle.starts_with(&("━".repeat(16) + "╸─")), "{middle}");
+        assert!(middle.contains("  51%  ") && middle.ends_with("141 MB/s  0:09 left"));
+        let end = line(total, 65.0);
+        assert!(end.starts_with(&"━".repeat(32)) && end.ends_with("42 MB/s  in 1:05"));
+    }
+
+    #[test]
+    fn long_times_have_hours() {
+        assert_eq!(clock(7265.4), "2:01:05");
+        assert_eq!(clock(9.0), "0:09");
     }
 }

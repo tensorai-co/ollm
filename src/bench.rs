@@ -5,13 +5,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-use llm::{Engine, Model, Request, nn::Device};
+use llm::{Engine, Model, Request, catalog::Entry, nn::Device};
 use serde_json::{Value, json};
 use tokio::{runtime::Runtime, task::JoinSet};
 
 use crate::{
     Result,
-    catalog::Choice,
     cli::BenchArgs,
     open::{self, gigabytes, has_cublaslt, total_memory},
 };
@@ -30,11 +29,9 @@ pub fn bench(args: BenchArgs) -> Result {
         return Err("--price-per-hour has to be a number from 0 on".into());
     }
     let device = open::device(args.place.device.as_deref())?;
-    let choice = open::choose(args.model.as_deref(), &device)?;
-    eprintln!("{} on {}", choice.name(), device.name());
-    let folder = open::prepare(&choice, &device, &args.place)?;
+    let entry = open::choose(args.model.as_deref(), &device)?;
     let start = Instant::now();
-    let model = open::load(&folder, &device, &args.place)?;
+    let model = open::open(&entry, &device, &args.place)?;
     let opened = start.elapsed();
 
     let bench = Bench::new(&model, args.input_tokens, args.output_tokens)?;
@@ -72,7 +69,7 @@ pub fn bench(args: BenchArgs) -> Result {
     bench.say("");
 
     let report = Report {
-        choice: &choice,
+        entry,
         device: &device,
         model: &model,
         opened,
@@ -335,7 +332,7 @@ fn round(value: f64) -> f64 {
 }
 
 struct Report<'a> {
-    choice: &'a Choice,
+    entry: Entry,
     device: &'a Device,
     model: &'a Model,
     opened: Duration,
@@ -367,7 +364,7 @@ impl Report<'_> {
         let mut text = format!(
             "{} on {}\n{about}\nOpened in {:.1} s, with room for {} tokens\n\n\
              Each request reads {} tokens and writes {}. All start at the same time.\n\n",
-            self.choice.name(),
+            self.entry,
             self.device.name(),
             self.opened.as_secs_f64(),
             number(self.model.engine().cache_tokens() as f64),
@@ -422,10 +419,6 @@ impl Report<'_> {
     }
 
     fn json(&self) -> Value {
-        let address = match self.choice {
-            Choice::Listed(entry) => Some(&entry.address),
-            _ => None,
-        };
         let million = |speed: f64| {
             json!({
                 "tokens_per_second": round(speed), "seconds_per_million": round(1e6 / speed),
@@ -445,7 +438,7 @@ impl Report<'_> {
         });
         json!({
             "ollm": env!("CARGO_PKG_VERSION"),
-            "model": self.choice.name(), "address": address,
+            "model": self.entry.to_string(), "address": self.entry.version.address,
             "device": self.device.name(), "arch": self.device.arch(),
             "memory_bytes": total_memory(self.device), "cublaslt": has_cublaslt(self.device),
             "open_seconds": round(self.opened.as_secs_f64()),

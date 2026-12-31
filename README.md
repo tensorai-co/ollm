@@ -15,8 +15,9 @@ program written in Rust, so there is no Python to set up.
 
 ## Highlights
 
-- **87 tested models.** Pick one by its name. The results of each were compared with Transformers.
-- **One command.** `ollm run` downloads a model and starts a chat.
+- **97 models, each in up to three sizes.** Pick one by its name, such as `qwen3.5:4b`. The results of
+  each model were compared with Transformers.
+- **Two commands.** `ollm add` downloads a model, and `ollm run` starts a chat.
 - **An API you know.** `ollm serve` works with the OpenAI libraries, with streaming and reasoning.
 - **Many users at once.** Up to 256 requests share the GPU, and new ones join right away.
 - **A benchmark for any supported GPU.** `ollm bench` shows the speed, the waiting time and the
@@ -31,6 +32,7 @@ curl -fsSL https://tensorai-co.github.io/ollm/install.sh | sh
 Then pick a model and chat:
 
 ```sh
+ollm add
 ollm run
 ```
 
@@ -62,38 +64,43 @@ Without `--features`, it also builds on a Mac. Models then run on the CPU, which
 ## Models
 
 ```sh
-ollm run         # Pick from models that fit your GPU
-ollm list        # See all of them
-ollm list 7b     # Search
+ollm list                     # All models
+ollm list qwen                # Search
+ollm add qwen3.5:4b           # Download one
+ollm add qwen3.6:27b@q4_k_m   # A larger one in 4 bits
+ollm add                      # Pick from new models that fit your GPU
+ollm list --downloaded        # What is on this computer
 ```
 
-A model can be:
+Only `ollm add` downloads. The other commands work without the internet. It shows a progress bar,
+and `--no-progress` turns that off, such as for scripts.
 
-| | Example |
-|---|---|
-| A name from the list | `model-7b` |
-| A name or an address on Hugging Face | `publisher/model-7b` |
-| A folder | `./model-7b` |
+A name is `model:size@version`. The version says how small the numbers are:
 
-Upper and lower case do not matter, and you can leave out endings such as `-it`, `-Instruct` and
-`-FP8`.
+| Size | Version | |
+|---|---|---|
+| Original | `bf16`, and sometimes another one | As the publisher has released it |
+| 8 bits | `fp8` or `q8_0` | Half the size, and nearly the same answers |
+| 4 bits | `q4_0` or `q4_k_m` | About a third of the size, and a bit less exact |
 
-Every name in the list stands for one exact version on Hugging Face, so it means the same files on
-every computer. The addresses are in [models.json](models.json).
+Without a version, you get the original, or the one with 8 bits if the original has more than 24 GB.
+Smaller versions come from the publisher too, or from [unsloth](https://huggingface.co/unsloth) if
+the publisher has none. `ollm list` marks those.
 
-Other models work too, such as fine-tuned ones, if `llm`
-[supports their type](https://github.com/tensorai-co/llm/blob/main/docs/MODELS.md). oLLM focuses on
-models from 2025 or later.
+Every version stands for the same exact files on every computer. `ollm list --json` shows
+where they come from.
+
+The list is fixed, and only names from it work. All of them are instruct models from publishers of
+open models, which were trained to follow instructions and to chat. New ones are added in
+[`llm`](https://github.com/tensorai-co/llm), after a comparison with Transformers.
 
 ## Chat
 
-Replace `model-7b` with a name from `ollm list`:
-
 ```sh
-ollm run model-7b                               # Chat
-ollm run model-7b "Why is the sky blue?"        # Ask once
-cat main.rs | ollm run model-7b "Explain this"  # Ask about a file
-ollm run model-7b "Write a poem" > poem.txt     # Save the answer
+ollm run qwen3.5:4b                               # Chat
+ollm run gemma4:e4b "Why is the sky blue?"        # Ask once
+cat main.rs | ollm run gpt-oss:20b "Explain this" # Ask about a file
+ollm run smollm3:3b "Write a poem" > poem.txt     # Save the answer
 ```
 
 In a chat, `Ctrl-C` stops an answer, `/clear` starts again, and `/bye` ends it.
@@ -101,7 +108,7 @@ In a chat, `Ctrl-C` stops an answer, `/clear` starts again, and `/bye` ends it.
 ## Serve
 
 ```sh
-ollm serve model-7b
+ollm serve gpt-oss:20b
 ```
 
 ```python
@@ -109,7 +116,7 @@ from openai import OpenAI
 
 client = OpenAI(base_url="http://localhost:8000/v1", api_key="none")
 reply = client.chat.completions.create(
-    model="model-7b",
+    model="gpt-oss:20b",
     messages=[{"role": "user", "content": "Why is the sky blue?"}],
 )
 print(reply.choices[0].message.content)
@@ -130,10 +137,10 @@ print(reply.choices[0].message.content)
 ## Benchmark
 
 ```sh
-ollm bench model-7b --price-per-hour 0.57
+ollm bench qwen3.5:4b --price-per-hour 0.57
 ```
 
-This takes a minute or two and prints Markdown, so you can share the result. This is Qwen3.5-4B
+This takes a minute or two and prints Markdown, so you can share the result. This is `qwen3.5:4b`
 on an RTX PRO 4000 with 24 GB, rented for $0.57 an hour. Each request reads 1,024 tokens and
 writes 256:
 
@@ -173,12 +180,12 @@ Compare results only if the model and both lengths are the same.
 | `--host` | `OLLM_HOST` | `127.0.0.1` |
 | `--port` | `OLLM_PORT` | `8000` |
 | `--api-key` | `OLLM_API_KEY` | None |
-| `--served-model-name` | `OLLM_SERVED_MODEL_NAME` | The full name of the model |
+| `--served-model-name` | `OLLM_SERVED_MODEL_NAME` | The name with its version |
 
 `ollm <command> --help` shows all flags, and `ollm info` shows your GPUs and where the models are.
 
-Models are kept in the cache that all Hugging Face tools share. `HF_HOME` changes its folder,
-`HF_TOKEN` is for models that need a login, and `HF_HUB_OFFLINE=1` turns downloads off.
+Models come from Hugging Face, and are kept in the cache that its tools share. `HF_HOME` changes the
+folder, and `HF_TOKEN` is for models that need a login.
 
 **Faster with prompts:** oLLM uses cuBLASLt 13 if it is installed. The first token can come
 sooner then, and writing is about as fast without it. It comes with the CUDA toolkit, and is not
@@ -194,7 +201,8 @@ oLLM is the command line and the server. The rest are libraries that you can use
 | [`nn`](https://github.com/tensorai-co/nn) | Does the math on GPUs and CPUs |
 | [`tokenizer`](https://github.com/tensorai-co/tokenizer) | Turns text into tokens, and back |
 | [`safetensors`](https://github.com/tensorai-co/safetensors) | Reads the files of a model |
-| [`hf`](https://github.com/tensorai-co/hf) | Downloads models from Hugging Face |
+| [`gguf`](https://github.com/tensorai-co/gguf) | The same for GGUF files |
+| [`hf`](https://github.com/tensorai-co/hf) | Downloads the files |
 
 To test a change, run `cargo test`. It uses a tiny model and needs no GPU.
 

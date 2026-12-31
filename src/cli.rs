@@ -1,6 +1,6 @@
 //! The commands and their flags.
 
-use std::{net::IpAddr, path::PathBuf};
+use std::net::IpAddr;
 
 use clap::{Args, Parser, Subcommand};
 
@@ -16,32 +16,38 @@ pub struct Cli {
 
 const EXAMPLES: &str = "\
 Examples:
-  ollm run                                   Pick a model and chat
-  ollm run model-7b \"Why is the sky blue?\"
-  ollm serve model-7b                        An API for the OpenAI libraries
-  ollm bench model-7b                        How fast is this GPU?
-  ollm list 7b                               The models to choose from
+  ollm list qwen                             The models to choose from
+  ollm add qwen3.5:4b                        Download one of them
+  ollm add qwen3.5:4b@q4_k_m                 The same in another version
+  ollm run qwen3.5:4b                        Chat
+  ollm run qwen3.5:4b \"Why is the sky blue?\"
+  ollm serve gpt-oss:20b                     An API for the OpenAI libraries
+  ollm bench gemma4:e4b                      How fast is this GPU?
 
-A model can be a name from `ollm list`, a name on Hugging Face such as
-publisher/model-7b, or a folder such as ./model-7b.";
+A model is always a name from `ollm list`: model:size, or model:size@version.";
 
 #[derive(Subcommand)]
 enum Command {
+    /// Download a model
+    // The name of older versions of this program
+    #[command(alias = "pull")]
+    Add {
+        /// The model. Without it, you can pick one
+        model: Option<String>,
+        /// Do not show the progress bar
+        #[arg(long)]
+        no_progress: bool,
+    },
     /// Chat with a model, or answer one prompt
     Run(RunArgs),
     /// Start an API that works with the OpenAI libraries
     Serve(ServeArgs),
     /// Measure how fast a model is on this computer
     Bench(BenchArgs),
-    /// Download a model
-    Pull {
-        /// The name of the model
-        model: String,
-    },
     /// Show the models to choose from
     #[command(visible_alias = "ls")]
     List {
-        /// Only models with this in their name
+        /// Only models with this in their name, or from this publisher
         filter: Option<String>,
         /// Only models that are on this computer
         #[arg(long)]
@@ -149,12 +155,7 @@ impl Cli {
             Command::Run(args) => run::run(args),
             Command::Serve(args) => serve::serve(args),
             Command::Bench(args) => bench::bench(args),
-            Command::Pull { model } => {
-                let folder: PathBuf = open::pull(&model)?;
-                // Scripts can use this.
-                println!("{}", folder.display());
-                Ok(())
-            }
+            Command::Add { model, no_progress } => open::add(model.as_deref(), !no_progress),
             Command::List {
                 filter,
                 downloaded,

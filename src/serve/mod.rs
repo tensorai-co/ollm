@@ -64,13 +64,16 @@ impl Server {
 
 pub fn serve(args: ServeArgs) -> Result {
     let device = open::device(args.place.device.as_deref())?;
-    let choice = open::choose(args.model.as_deref(), &device)?;
-    let full = choice.name();
-    let short = full.rsplit('/').next().unwrap_or(&full).to_owned();
+    let entry = open::choose(args.model.as_deref(), &device)?;
+    let full = entry.to_string();
+    // Without the version, and without the publisher
+    let base = full.split('@').next().unwrap_or(&full);
+    let short = [&full, base].map(|name| name.rsplit('/').next().unwrap_or(name).to_owned());
+    let names = [&[full.clone(), base.to_owned()], &short[..]].concat();
     let created = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
     let server = Arc::new(Server {
-        name: args.served_model_name.unwrap_or_else(|| full.clone()),
-        names: vec![full, short],
+        name: args.served_model_name.unwrap_or(full),
+        names,
         created,
         key: args.api_key.filter(|key| !key.is_empty()),
         model: OnceLock::new(),
@@ -79,12 +82,11 @@ pub fn serve(args: ServeArgs) -> Result {
     let address = SocketAddr::new(args.host, args.port);
     let runtime = tokio::runtime::Runtime::new()?;
     let result = runtime.block_on(async {
-        // A port in use should show up before a long download.
+        // A port in use should show up before the model loads.
         let listener = TcpListener::bind(address)
             .await
             .map_err(|error| format!("cannot listen on {address}: {error}"))?;
         let address = listener.local_addr()?;
-        eprintln!("{} on {}", server.name, device.name());
         if server.key.is_none() && !address.ip().is_loopback() {
             eprintln!("Anybody who can reach {address} can use it. --api-key changes that.");
         }
@@ -92,7 +94,7 @@ pub fn serve(args: ServeArgs) -> Result {
         let (loaded, wait) = oneshot::channel();
         let shared = server.clone();
         thread::spawn(move || {
-            let result = open::open(&choice, &device, &args.place);
+            let result = open::open(&entry, &device, &args.place);
             let _ = loaded.send(result.map(|model| {
                 let engine = model.engine();
                 let (tokens, requests) = (engine.cache_tokens(), engine.requests_at_once());
@@ -133,7 +135,7 @@ pub fn serve(args: ServeArgs) -> Result {
             () = tokio::time::sleep(DRAIN) => Ok(()),
         }
     });
-    // A download or a request may still run.
+    // A request may still run.
     runtime.shutdown_background();
     result
 }

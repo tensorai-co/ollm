@@ -34,6 +34,8 @@ pub struct Body {
     top_p: Option<f32>,
     /// Not from OpenAI, but the same in vLLM and llama.cpp. -1 means all, too.
     top_k: Option<i64>,
+    /// The same in vLLM
+    repetition_penalty: Option<f32>,
     seed: Option<i64>,
     stop: Option<Stop>,
     /// Values for the chat template, as in vLLM and llama.cpp
@@ -84,7 +86,6 @@ fn is_harmless(name: &str, value: &Value) -> bool {
         "frequency_penalty" | "presence_penalty" | "top_logprobs" | "min_p" => {
             value.as_f64() == Some(0.0)
         }
-        "repetition_penalty" => value.as_f64() == Some(1.0),
         "logprobs" | "store" => value == false,
         "logit_bias" => value.as_object().is_some_and(Map::is_empty),
         "tools" => value.as_array().is_some_and(Vec::is_empty),
@@ -182,6 +183,9 @@ impl Body {
         if let Some(count) = self.top_k {
             let count = usize::try_from(count.max(0));
             request = request.top_k(count.unwrap_or(0));
+        }
+        if let Some(penalty) = self.repetition_penalty {
+            request = request.repetition_penalty(penalty);
         }
         if let Some(seed) = self.seed {
             request = request.seed(seed as u64);

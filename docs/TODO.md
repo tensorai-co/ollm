@@ -11,15 +11,16 @@ GitHub has no free machines with NVIDIA GPUs, so test these by hand on one:
 
 1. Build the archive: `sh scripts/package.sh dist` in `quay.io/pypa/manylinux_2_28_x86_64`.
 2. Install it with `docs/install.sh` and `OLLM_DOWNLOAD_URL=file:///…/dist`.
-3. Try `ollm info`, `ollm run`, `ollm serve` and `ollm bench` with a small model.
+3. Try `ollm info`, `ollm add`, `ollm run`, `ollm serve` and `ollm bench` with a small model.
 
 Then change the version in `Cargo.toml`, and push a tag such as `v0.1.0`.
 
 ## Add a model
 
-Models are added in [`llm`](https://github.com/tensorai-co/llm). Afterwards:
+The list of models is in [`llm`](https://github.com/tensorai-co/llm), and so is the code for them.
+Its [plan](https://github.com/tensorai-co/llm/blob/main/docs/TODO.md#adding-a-model) says how to add
+one. Afterwards, `cargo update -p tensorai-llm` brings it here.
 
-```sh
-cargo update -p tensorai-llm
-python scripts/models.py ../llm
-```
+`ollm list` shows **instruct** models, which were trained to follow instructions and to chat.
+**Base** models only continue a text. `llm` has a few whose publishers have no instruct model of
+them. They run by their name, but the list leaves them out.
