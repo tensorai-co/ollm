@@ -592,7 +592,8 @@ fn speaks_https() {
         let mut command = Command::new("curl");
         command.args(["--silent", "--max-time", "20", "--resolve"]);
         command.arg(format!("localhost:{}:127.0.0.1", server.port));
-        command.args(["--json", &body.to_string(), &address]);
+        command.args(["--header", "Content-Type: application/json"]);
+        command.args(["--data", &body.to_string(), &address]);
         command.args(more).output().unwrap()
     };
     let output = curl(&["--cacert", paths[0]]);
