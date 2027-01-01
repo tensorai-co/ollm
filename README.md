@@ -397,4 +397,4 @@ To test a change, run `cargo test`. It uses tiny models and needs no GPU.
 
 ## License
 
-[MIT](LICENSE)
+[Apache 2.0](LICENSE)
