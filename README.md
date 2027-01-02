@@ -14,7 +14,7 @@ program written in Rust, so there is no Python to set up.
 
 ## Highlights
 
-- **201 models, each in up to three sizes.** Pick one by its name, such as `qwen3.5:4b`. The results of
+- **226 models, each in up to three sizes.** Pick one by its name, such as `qwen3.5:4b`. The results of
   each model were compared with Transformers.
 - **Two commands.** `ollm add` downloads a model, and `ollm run` starts a chat.
 - **An API you know.** `ollm serve` works with the OpenAI libraries and with Codex, with streaming
@@ -111,10 +111,10 @@ ollm info qwen3.5:4b           # All about one model
 
 | Name | | Models |
 |---|---|---|
-| `tools` | Asks your app to call a function, and reads the result | 142 |
-| `reasoning` | Thinks before it answers | 107 |
+| `tools` | Asks your app to call a function, and reads the result | 165 |
+| `reasoning` | Thinks before it answers | 121 |
 | `structured_outputs` | Answers with JSON that follows a schema | All |
-| `image` | Reads pictures | 24 |
+| `image` | Reads pictures | 26 |
 
 If a request needs something that the model cannot do, you get an error that says so, and how to
 find a model that can.
