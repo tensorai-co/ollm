@@ -395,9 +395,16 @@ impl Slot {
         let place = self.place.clone();
         let opened = spawn_blocking(move || {
             let devices = devices?;
-            let model = open::open(&entry, &devices, &place);
-            let model = model.map_err(|error| ApiError::load_failed(error.to_string()))?;
-            Ok((model, devices))
+            match open::open(&entry, &devices, &place) {
+                Ok(model) => Ok((model, devices)),
+                Err(error) => {
+                    // Some of it was already on the GPUs. The next model needs that memory.
+                    if let Err(error) = devices.iter().try_for_each(Device::release_memory) {
+                        eprintln!("error: {}", crate::describe(&error));
+                    }
+                    Err(ApiError::load_failed(error.to_string()))
+                }
+            }
         });
         let opened = opened.await.unwrap_or_else(|_| Err(ApiError::broken()));
         let mut state = self.state();
