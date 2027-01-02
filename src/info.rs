@@ -8,21 +8,25 @@ use llm::{
 
 use crate::{
     Result, describe,
-    open::{find, gigabytes, has_cublaslt},
+    devices::has_cublaslt,
+    open::{find, gigabytes},
     print,
 };
 
 pub fn info() -> Result {
     let mut lines = vec![format!("ollm      {}", env!("CARGO_PKG_VERSION"))];
-    let mut index = 0;
-    loop {
+    // Without any, this says why.
+    for index in 0..Device::cuda_count().max(1) {
         let device = match Device::cuda(index) {
             Ok(device) => device,
             Err(error) if index == 0 => {
                 lines.push(format!("GPU       none ({})", describe(&error)));
-                break;
+                continue;
             }
-            Err(_) => break,
+            Err(error) => {
+                lines.push(format!("cuda:{index}    {}", describe(&error)));
+                continue;
+            }
         };
         lines.push(format!(
             "cuda:{index}    {} ({})",
@@ -45,7 +49,6 @@ pub fn info() -> Result {
             };
             lines.push(format!("cuBLASLt  {found}"));
         }
-        index += 1;
     }
     let here = models()
         .iter()

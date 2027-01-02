@@ -134,10 +134,11 @@ const CAPABILITIES: [&str; 4] = ["tools", "reasoning", "structured_outputs", "im
 /// Where a model runs
 #[derive(Args, Clone)]
 pub struct Place {
-    /// `cuda:0`, `cuda:1` or `cpu` [default: the first GPU, or else the CPU]
-    #[arg(long, env = "OLLM_DEVICE", value_name = "NAME")]
+    /// `cuda:0`, `cuda:1` or `cpu`, or several GPUs for one model, as `cuda:0,cuda:1` [default:
+    /// the first GPU, and more if a model needs them, or else the CPU]
+    #[arg(long, env = "OLLM_DEVICE", value_name = "NAMES")]
     pub device: Option<String>,
-    /// The share of the GPU's memory to use
+    /// The share of each GPU's memory to use
     #[arg(long, env = "OLLM_MEMORY", value_name = "SHARE", default_value_t = 0.9)]
     pub memory: f32,
 }

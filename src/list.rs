@@ -10,7 +10,8 @@ use serde_json::{Value, json};
 
 use crate::{
     Result,
-    open::{fits, gigabytes, total_memory},
+    devices::{Devices, fits, total_memory},
+    open::gigabytes,
     print,
 };
 
@@ -44,7 +45,8 @@ pub fn list(
             .collect();
         print(&(serde_json::to_string_pretty(&entries)? + "\n"))?;
     } else {
-        print(&table(&found, total_memory(&Device::best())))?;
+        let devices = Devices::Any(Device::best()).all();
+        print(&table(&found, &devices))?;
     }
     if found.is_empty() {
         eprintln!("No models. `ollm list` without anything else shows all of them.");
@@ -78,7 +80,8 @@ fn fields(entry: &Entry, is_here: bool) -> Value {
 }
 
 /// The publisher with the newest model comes first.
-fn table(models: &[(&Listed, Vec<(Entry, bool)>)], memory: Option<u64>) -> String {
+fn table(models: &[(&Listed, Vec<(Entry, bool)>)], devices: &[Device]) -> String {
+    let memory = total_memory(devices);
     const CELL: usize = 20;
     let mut publishers: Vec<&str> = Vec::new();
     for (model, _) in models {
@@ -103,7 +106,7 @@ fn table(models: &[(&Listed, Vec<(Entry, bool)>)], memory: Option<u64>) -> Strin
             let mut cells = [const { String::new() }; 3];
             for (entry, is_here) in entries {
                 let version = entry.version;
-                let is_large = memory.is_some_and(|memory| !fits(entry, memory));
+                let is_large = memory.is_some_and(|memory| !fits(version.memory, memory));
                 let found = [*is_here, is_large && !is_here];
                 let mut cell = format!("{} {}", version.name, gigabytes(version.download));
                 for ((mark, found), seen) in ["+", "!"].iter().zip(found).zip(&mut marks) {
@@ -123,7 +126,14 @@ fn table(models: &[(&Listed, Vec<(Entry, bool)>)], memory: Option<u64>) -> Strin
             let _ = writeln!(text, "{:<width$}{}", model.name, cells.trim_end());
         }
     }
-    let notes = ["+ is on this computer", "! is too large for this GPU"];
+    let notes = [
+        "+ is on this computer",
+        if devices.len() == 1 {
+            "! is too large for this GPU"
+        } else {
+            "! is too large for all GPUs together"
+        },
+    ];
     if marks.contains(&true) {
         text += "\n";
     }

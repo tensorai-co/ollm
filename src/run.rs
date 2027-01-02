@@ -15,7 +15,7 @@ use llm::{Event, Finish, Image, Message, Modality, Model};
 use rustyline::{DefaultEditor, error::ReadlineError};
 use serde_json::Value;
 
-use crate::{Result, cli::RunArgs, open};
+use crate::{Result, cli::RunArgs, devices::Devices, open};
 
 const GRAY: &str = "\x1b[2m";
 const PLAIN: &str = "\x1b[0m";
@@ -28,14 +28,14 @@ pub fn run(args: RunArgs) -> Result {
     let schema = args.schema.as_deref().map(schema).transpose()?;
     let images: llm::Result<_> = args.image.iter().map(Image::open).collect();
     let images: Vec<_> = images?;
-    let device = open::device(args.place.device.as_deref())?;
-    let entry = open::choose(args.model.as_deref(), &device)?;
+    let devices = Devices::read(args.place.device.as_deref())?;
+    let (entry, devices) = open::choose(args.model.as_deref(), &devices)?;
     if !images.is_empty() && !entry.model.input_modalities.contains(&Modality::Image) {
         let name = &entry.model.name;
         let hint = "Models that can: ollm list --capability image";
         return Err(format!("{name} cannot read pictures. {hint}").into());
     }
-    let model = open::open(&entry, &device, &args.place)?;
+    let model = open::open(&entry, &devices, &args.place)?;
     if !model.can_chat() {
         eprintln!("This is a base model. It does not chat, and only continues what you write.");
     }

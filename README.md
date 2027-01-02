@@ -23,6 +23,7 @@ program written in Rust, so there is no Python to set up.
   with JSON that always follows your schema. No flags are needed.
 - **Manage it from anywhere.** Download, load and delete models through the API, over HTTPS, with
   keys that may only do what you allow.
+- **Larger than one GPU.** A model that does not fit on one GPU is spread over several by itself.
 - **Many users at once.** Up to 256 requests share the GPU, and new ones join right away.
 - **A benchmark for any supported GPU.** `ollm bench` shows the speed, the waiting time and the
   cost of a million tokens.
@@ -352,7 +353,7 @@ writes 256:
 | `--input-tokens` | `1024` | The length of each prompt |
 | `--output-tokens` | `256` | The length of each answer |
 | `--concurrency` | `1,8,64,256`, or what fits | How many requests start at once |
-| `--price-per-hour` | None | What the GPU costs, to get the price of a million tokens |
+| `--price-per-hour` | None | What all GPUs in use cost together, to get the price of a million tokens |
 | `--json` | | More details, with the usual names TTFT, TPOT, ITL and E2E |
 
 Compare results only if the model and both lengths are the same.
@@ -361,8 +362,8 @@ Compare results only if the model and both lengths are the same.
 
 | Flag | Variable | Default |
 |---|---|---|
-| `--device` | `OLLM_DEVICE` | The first GPU, or else `cpu`. Others are `cuda:1` and so on |
-| `--memory` | `OLLM_MEMORY` | `0.9`, the share of the GPU's memory to use |
+| `--device` | `OLLM_DEVICE` | The first GPU, and more if a model needs them, or else `cpu`. To choose, use `cuda:1`, or `cuda:0,cuda:1` for several |
+| `--memory` | `OLLM_MEMORY` | `0.9`, the share of each GPU's memory to use |
 | `--host` | `OLLM_HOST` | `127.0.0.1` |
 | `--port` | `OLLM_PORT` | `8000` |
 | `--api-key` | `OLLM_API_KEY` | None. It may do everything |

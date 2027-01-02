@@ -9,10 +9,15 @@ use std::{
 use llm::{
     Model, Progress,
     catalog::{self, Entry, Listed, models},
-    nn::{self, Device, DeviceKind, KernelInfo},
+    nn::Device,
 };
 
-use crate::{Result, cli::Place, describe};
+use crate::{
+    Result,
+    cli::Place,
+    describe,
+    devices::{self, Devices, check_size, fits, free_memory, too_large, total_memory},
+};
 
 pub fn find(text: &str) -> Result<Entry> {
     catalog::find(text).map_err(|error| format!("{error}. `ollm list` shows all models").into())
@@ -27,8 +32,9 @@ fn here(entry: Entry) -> Result<Entry> {
     })
 }
 
-/// Finds a model on this computer, or lets somebody pick one of them.
-pub fn choose(text: Option<&str>, device: &Device) -> Result<Entry> {
+/// Finds a model on this computer, or lets somebody pick one of them. This also says which GPUs
+/// it gets.
+pub fn choose(text: Option<&str>, devices: &Devices) -> Result<(Entry, Vec<Device>)> {
     let entry = match text {
         Some(text) => here(find(text)?)?,
         None if is_terminal() => {
@@ -43,8 +49,9 @@ pub fn choose(text: Option<&str>, device: &Device) -> Result<Entry> {
             return Err("which model? `ollm list --downloaded` shows those that are here".into());
         }
     };
-    eprintln!("{entry} on {}", device.name());
-    Ok(entry)
+    let devices = devices.of(&entry);
+    eprintln!("{entry} on {}", devices::name(&devices));
+    Ok((entry, devices))
 }
 
 fn is_terminal() -> bool {
@@ -75,23 +82,24 @@ fn pick(entries: &[Entry]) -> Result<Entry> {
 /// Downloads a model. Without a name, it shows the newest models that fit.
 pub fn add(text: Option<&str>, has_bar: bool) -> Result {
     const MOST: usize = 12;
-    let device = Device::best();
-    let memory = total_memory(&device);
+    let devices = Devices::Any(Device::best()).all();
+    let memory = total_memory(&devices);
     let entry = match text {
         Some(text) => find(text)?,
         None if is_terminal() => {
-            let fits = |entry: &Entry| memory.is_none_or(|memory| fits(entry, memory));
+            let fits =
+                |entry: &Entry| memory.is_none_or(|memory| fits(entry.version.memory, memory));
             // The largest version of each model that fits
             let models = models().iter().filter(|model| !model.is_base);
             let models = models.filter_map(|model| model.entries().find(fits));
             let new: Vec<_> = models.filter(|entry| !entry.is_here()).take(MOST).collect();
-            eprintln!("New models for {}:\n", device.name());
+            eprintln!("New models for {}:\n", devices::name(&devices));
             pick(&new)?
         }
         None => return Err("which model? `ollm list` shows them".into()),
     };
     if let Some(memory) = memory.filter(|&memory| entry.version.memory > memory) {
-        let message = too_large(&entry, &device, memory);
+        let message = too_large(&entry, &devices, memory);
         eprintln!("{message}, so it cannot run here.");
     }
     eprintln!("Downloading {entry}");
@@ -104,67 +112,8 @@ pub fn add(text: Option<&str>, has_bar: bool) -> Result {
     Ok(())
 }
 
-fn too_large(entry: &Entry, device: &Device, memory: u64) -> String {
-    let (needs, has) = (gigabytes(entry.version.memory), gigabytes(memory));
-    format!(
-        "{entry} needs about {needs}, but the {} has only {has}",
-        device.name()
-    )
-}
-
-/// Whether a GPU can use NVIDIA's library, or `None` for the CPU.
-pub fn has_cublaslt(device: &Device) -> Option<bool> {
-    let found = |kernel: &KernelInfo| kernel.name == "cublaslt" && kernel.available;
-    (device.kind() != DeviceKind::Cpu).then(|| nn::kernels(device).iter().any(found))
-}
-
-/// Whether the weights leave room for a cache.
-pub fn fits(entry: &Entry, memory: u64) -> bool {
-    entry.version.memory < memory / 10 * 9
-}
-
-/// The memory of a GPU, or `None` for the CPU.
-pub fn total_memory(device: &Device) -> Option<u64> {
-    let memory = device.memory().ok().flatten()?;
-    Some(memory.total as u64)
-}
-
 pub fn gigabytes(bytes: u64) -> String {
     format!("{:.1} GB", bytes as f64 / 1e9)
-}
-
-/// The device with this name, or the best one.
-pub fn device(name: Option<&str>) -> Result<Device> {
-    let Some(name) = name else {
-        let device = Device::best();
-        if device.kind() == DeviceKind::Cpu
-            && let Err(error) = Device::cuda(0)
-        {
-            eprintln!("No GPU, so this runs on the CPU, which is slow ({error}).");
-        }
-        return Ok(device);
-    };
-    let index = match name.split_once(':') {
-        _ if name == "cpu" => return Ok(Device::cpu()),
-        _ if name == "cuda" => Some(0),
-        Some(("cuda", index)) => index.parse().ok(),
-        _ => None,
-    };
-    let index = index.ok_or_else(|| {
-        format!("there is no device `{name}`. Use `cpu`, `cuda:0`, `cuda:1` and so on")
-    })?;
-    Ok(Device::cuda(index)?)
-}
-
-/// Fails if a model is larger than the memory of the GPU.
-pub fn check_size(entry: &Entry, device: &Device) -> Result<(), String> {
-    match total_memory(device) {
-        Some(memory) if entry.version.memory > memory => {
-            let message = too_large(entry, device, memory);
-            Err(format!("{message}. `ollm list` shows what fits"))
-        }
-        _ => Ok(()),
-    }
 }
 
 /// How many bytes are free where the models are.
@@ -202,22 +151,19 @@ pub fn remove(name: &str) -> Result {
 }
 
 /// Opens a model that is on this computer.
-pub fn open(entry: &Entry, device: &Device, place: &Place) -> Result<Model> {
+pub fn open(entry: &Entry, devices: &[Device], place: &Place) -> Result<Model> {
     if !(place.memory > 0.0 && place.memory <= 1.0) {
         return Err("--memory has to be above 0 and at most 1".into());
     }
-    check_size(entry, device)?;
-    let memory = device.memory().ok().flatten();
-    let options = Model::options().device(device).memory(place.memory);
+    check_size(entry, devices)?;
+    let free = free_memory(devices);
+    let options = Model::options().devices(devices).memory(place.memory);
     options.open(&entry.to_string()).map_err(|error| {
         let text = describe(&error);
-        match memory {
+        match free {
             // Usually, another program uses the GPU.
-            Some(memory) if text.contains("memory") => format!(
-                "{text}. {} of {} were free on {}, and --memory allows {:.0}% of them",
-                gigabytes(memory.free as u64),
-                gigabytes(memory.total as u64),
-                device.name(),
+            Some(free) if text.contains("memory") => format!(
+                "{text}. {free}, and --memory allows {:.0}% of them",
                 place.memory * 100.0
             )
             .into(),

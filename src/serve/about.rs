@@ -25,16 +25,17 @@ pub async fn server(
 ) -> Result<Json<Value>, ApiError> {
     caller.need(Scope::ServerRead)?;
     in_background(move || {
-        let device = &server.slot.device;
-        // Only the GPU that it uses. Asking the others would take some of their memory.
-        let devices = match device.memory() {
-            _ if device.kind() == DeviceKind::Cpu => Vec::new(),
-            Ok(Some(memory)) => vec![json!({
+        // Only the GPUs that it uses. Asking the others would take some of their memory.
+        let devices = server.slot.devices();
+        let gpus = devices.iter().filter(|it| it.kind() != DeviceKind::Cpu);
+        let devices = gpus.map(|device| match device.memory() {
+            Ok(Some(memory)) => json!({
                 "id": device.to_string(), "name": device.name(),
                 "memory_bytes": memory.total, "free_memory_bytes": memory.free,
-            })],
-            _ => vec![json!({"id": device.to_string(), "name": device.name()})],
-        };
+            }),
+            _ => json!({"id": device.to_string(), "name": device.name()}),
+        });
+        let devices: Vec<_> = devices.collect();
         let entries = models().iter().flat_map(Listed::entries);
         let here = entries.filter(Entry::is_here);
         let bytes: u64 = here.map(|entry| entry.version.download).sum();

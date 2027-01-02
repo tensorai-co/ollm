@@ -26,7 +26,12 @@ use axum::{
 use axum_server::Handle;
 
 use self::{access::Access, downloads::Downloads, error::ApiError, slot::Slot, tls::Certificate};
-use crate::{Result, cli::ServeArgs, now, open};
+use crate::{
+    Result,
+    cli::ServeArgs,
+    devices::{self, Devices},
+    now, open,
+};
 
 /// How long running requests can go on after a signal to stop
 const DRAIN: Duration = Duration::from_secs(30);
@@ -43,14 +48,17 @@ struct Server {
 }
 
 pub fn serve(args: ServeArgs) -> Result {
-    let device = open::device(args.place.device.as_deref())?;
+    let devices = Devices::read(args.place.device.as_deref())?;
     let entry = match &args.model {
-        Some(model) => Some(open::choose(Some(model), &device)?),
+        Some(model) => Some(open::choose(Some(model), &devices)?.0),
         None if args.served_model_name.is_some() => {
             return Err("--served-model-name is for one model, so it needs the model, too".into());
         }
         None => {
-            eprintln!("All downloaded models, one at a time, on {}", device.name());
+            eprintln!(
+                "All downloaded models, one at a time, on {}",
+                devices::name(devices.first())
+            );
             None
         }
     };
@@ -62,7 +70,12 @@ pub fn serve(args: ServeArgs) -> Result {
     let address = listener.local_addr()?;
     let access = Access::new(args.api_key, args.key_file.path()?, address)?;
     let server = Arc::new(Server {
-        slot: Arc::new(Slot::new(device, args.place, args.served_model_name, entry)),
+        slot: Arc::new(Slot::new(
+            devices,
+            args.place,
+            args.served_model_name,
+            entry,
+        )),
         downloads: Arc::default(),
         changes: Arc::default(),
         started_at: now(),

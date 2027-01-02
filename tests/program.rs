@@ -41,6 +41,16 @@ fn answers_a_prompt() {
     child.stdin.take().unwrap().write_all(b"hello\n").unwrap();
     let piped = child.wait_with_output().unwrap();
     assert_eq!(piped.stdout, output.stdout);
+
+    // Each of the two layers is on another device.
+    let devices = ["--device", "cpu,cpu:1"];
+    let both = ollm(&[&arguments[..], &devices].concat()).output().unwrap();
+    assert!(
+        text(&both.stderr).contains(" on 2x "),
+        "{}",
+        text(&both.stderr)
+    );
+    assert_eq!(both.stdout, output.stdout);
 }
 
 #[test]
@@ -61,6 +71,7 @@ fn says_what_is_wrong() {
     assert!(run(&["run", MODEL]).contains("nothing to answer"));
     assert!(run(&["run", MODEL, "hi", "--memory", "2"]).contains("--memory"));
     assert!(run(&["run", MODEL, "hi", "--device", "tpu"]).contains("no device `tpu`"));
+    assert!(run(&["run", MODEL, "hi", "--device", "cpu,cpu"]).contains("twice"));
 }
 
 /// Only `ollm add` downloads. The other commands say how to call it.

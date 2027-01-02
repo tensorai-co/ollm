@@ -20,11 +20,15 @@ use tokio::{
         OwnedMutexGuard, OwnedSemaphorePermit, Semaphore,
         mpsc::{UnboundedReceiver, unbounded_channel},
     },
-    task::{JoinHandle, spawn_blocking},
+    task::{JoinHandle, block_in_place, spawn_blocking},
 };
 
 use super::error::ApiError;
-use crate::{cli::Place, open};
+use crate::{
+    cli::Place,
+    devices::{Devices, check_size},
+    open,
+};
 
 /// More requests at once than any server can have
 const MOST: u32 = 1 << 24;
@@ -35,6 +39,8 @@ pub struct Running {
     /// Its name in answers
     pub name: String,
     pub model: Model,
+    /// The GPUs it is on
+    devices: Vec<Device>,
 }
 
 /// The model for one request. It stays on the GPU until the request is done.
@@ -91,7 +97,7 @@ impl Answer {
 }
 
 pub struct Slot {
-    pub device: Device,
+    devices: Devices,
     place: Place,
     /// Another name for the model
     served_name: Option<String>,
@@ -146,13 +152,13 @@ pub fn find(name: &str) -> Result<Entry, ApiError> {
 
 impl Slot {
     pub fn new(
-        device: Device,
+        devices: Devices,
         place: Place,
         served_name: Option<String>,
         chosen: Option<Entry>,
     ) -> Self {
         Self {
-            device,
+            devices,
             place,
             served_name,
             is_fixed: chosen.is_some(),
@@ -183,6 +189,22 @@ impl Slot {
     pub fn current(&self) -> Option<Entry> {
         let state = self.state();
         state.current.as_ref().map(|(running, _)| running.entry)
+    }
+
+    /// The GPUs in use, or the CPU
+    pub fn devices(&self) -> Vec<Device> {
+        let state = self.state();
+        let current = state.current.as_ref();
+        let devices = current.map_or(self.devices.first(), |(running, _)| &running.devices);
+        devices.to_vec()
+    }
+
+    /// The GPUs for a model. Fails if it is too large for them.
+    fn devices_of(&self, entry: &Entry) -> Result<Vec<Device>, ApiError> {
+        // The first use of a GPU takes a moment.
+        let devices = block_in_place(|| self.devices.of(entry));
+        check_size(entry, &devices).map_err(ApiError::too_large)?;
+        Ok(devices)
     }
 
     fn name_of(&self, entry: &Entry) -> String {
@@ -243,7 +265,7 @@ impl Slot {
         if let Some(lease) = self.lease(&entry) {
             return Ok(lease);
         }
-        open::check_size(&entry, &self.device).map_err(ApiError::too_large)?;
+        self.devices_of(&entry)?;
         // If this request goes away, the next one may want the same model.
         let slot = self.clone();
         let change = tokio::spawn(async move { slot.change(turn, Some(entry)).await });
@@ -283,7 +305,7 @@ impl Slot {
     ) -> Result<JoinHandle<Result<(), ApiError>>, ApiError> {
         self.check_running()?;
         let entry = here(entry)?;
-        open::check_size(&entry, &self.device).map_err(ApiError::too_large)?;
+        self.devices_of(&entry)?;
         let mut state = self.state();
         state.wish += 1;
         state.chosen = Some(entry);
@@ -355,10 +377,10 @@ impl Slot {
             let name = running.entry;
             // New requests cannot get it anymore. This waits for those that have it.
             let _all = uses.acquire_many(MOST).await;
-            let device = self.device.clone();
             let close = move || {
+                let devices = running.devices.clone();
                 drop(running);
-                device.release_memory()
+                devices.iter().try_for_each(Device::release_memory)
             };
             if let Ok(Err(error)) = spawn_blocking(close).await {
                 eprintln!("error: {}", crate::describe(&error));
@@ -369,25 +391,33 @@ impl Slot {
         let Some(entry) = entry else {
             return Ok(turn);
         };
-        let (device, place) = (self.device.clone(), self.place.clone());
-        let opened = spawn_blocking(move || open::open(&entry, &device, &place)).await;
-        let opened = match opened {
-            Ok(result) => result.map_err(|error| ApiError::load_failed(error.to_string())),
-            Err(_) => Err(ApiError::broken()),
-        };
+        let devices = self.devices_of(&entry);
+        let place = self.place.clone();
+        let opened = spawn_blocking(move || {
+            let devices = devices?;
+            let model = open::open(&entry, &devices, &place);
+            let model = model.map_err(|error| ApiError::load_failed(error.to_string()))?;
+            Ok((model, devices))
+        });
+        let opened = opened.await.unwrap_or_else(|_| Err(ApiError::broken()));
         let mut state = self.state();
         let mut loading = state.loading.iter();
         if let Some(index) = loading.position(|loading| is_same(loading, &entry)) {
             state.loading.remove(index);
         }
         match opened {
-            Ok(model) => {
+            Ok((model, devices)) => {
                 let engine = model.engine();
                 let (tokens, requests) = (engine.cache_tokens(), engine.requests_at_once());
                 eprintln!("{entry} has room for {tokens} tokens and {requests} requests at once");
                 state.problems.remove(&entry.to_string());
                 let name = self.name_of(&entry);
-                let running = Arc::new(Running { entry, name, model });
+                let running = Arc::new(Running {
+                    entry,
+                    name,
+                    model,
+                    devices,
+                });
                 state.current = Some((running, Arc::new(Semaphore::new(MOST as usize))));
                 Ok(turn)
             }

@@ -12,7 +12,8 @@ use tokio::{runtime::Runtime, task::JoinSet};
 use crate::{
     Result,
     cli::BenchArgs,
-    open::{self, gigabytes, has_cublaslt, total_memory},
+    devices::{self, Devices, has_cublaslt, total_memory},
+    open::{self, gigabytes},
 };
 
 /// Short runs vary more, so each load repeats this often, or until it took long enough.
@@ -28,10 +29,10 @@ pub fn bench(args: BenchArgs) -> Result {
     {
         return Err("--price-per-hour has to be a number from 0 on".into());
     }
-    let device = open::device(args.place.device.as_deref())?;
-    let entry = open::choose(args.model.as_deref(), &device)?;
+    let devices = Devices::read(args.place.device.as_deref())?;
+    let (entry, devices) = open::choose(args.model.as_deref(), &devices)?;
     let start = Instant::now();
-    let model = open::open(&entry, &device, &args.place)?;
+    let model = open::open(&entry, &devices, &args.place)?;
     let opened = start.elapsed();
 
     let bench = Bench::new(&model, args.input_tokens, args.output_tokens)?;
@@ -70,7 +71,7 @@ pub fn bench(args: BenchArgs) -> Result {
 
     let report = Report {
         entry,
-        device: &device,
+        devices: &devices,
         model: &model,
         opened,
         shape: bench.shape,
@@ -333,7 +334,7 @@ fn round(value: f64) -> f64 {
 
 struct Report<'a> {
     entry: Entry,
-    device: &'a Device,
+    devices: &'a [Device],
     model: &'a Model,
     opened: Duration,
     shape: Shape,
@@ -352,10 +353,10 @@ impl Report<'_> {
 
     fn text(&self) -> String {
         let mut about = format!("ollm {}", env!("CARGO_PKG_VERSION"));
-        if let Some(memory) = total_memory(self.device) {
+        if let Some(memory) = total_memory(self.devices) {
             about += &format!(", {} of memory", gigabytes(memory));
         }
-        about += match has_cublaslt(self.device) {
+        about += match has_cublaslt(&self.devices[0]) {
             Some(true) => ", with cuBLASLt",
             Some(false) => ", without cuBLASLt",
             None => "",
@@ -365,7 +366,7 @@ impl Report<'_> {
             "{} on {}\n{about}\nOpened in {:.1} s, with room for {} tokens\n\n\
              Each request reads {} tokens and writes {}. All start at the same time.\n\n",
             self.entry,
-            self.device.name(),
+            devices::name(self.devices),
             self.opened.as_secs_f64(),
             number(self.model.engine().cache_tokens() as f64),
             number(input as f64),
@@ -439,8 +440,8 @@ impl Report<'_> {
         json!({
             "ollm": env!("CARGO_PKG_VERSION"),
             "model": self.entry.to_string(), "address": self.entry.version.address,
-            "device": self.device.name(), "arch": self.device.arch(),
-            "memory_bytes": total_memory(self.device), "cublaslt": has_cublaslt(self.device),
+            "device": devices::name(self.devices), "arch": self.devices[0].arch(),
+            "memory_bytes": total_memory(self.devices), "cublaslt": has_cublaslt(&self.devices[0]),
             "open_seconds": round(self.opened.as_secs_f64()),
             "cache_tokens": self.model.engine().cache_tokens(),
             "input_tokens": self.shape.input, "output_tokens": self.shape.output,

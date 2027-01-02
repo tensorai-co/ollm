@@ -2,6 +2,7 @@
 
 mod bench;
 mod cli;
+mod devices;
 mod home;
 mod info;
 mod keys;
